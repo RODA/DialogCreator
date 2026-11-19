@@ -1,3 +1,4 @@
+import type { EditorDocumentCommand, EditorDocumentSnapshot } from '../core/document/dialogDocumentIpc';
 import { createBrowserRendererTransport } from './browserRendererTransport';
 import {
     createBrowserDialogPackage,
@@ -81,6 +82,7 @@ function sendEditorCommand(command: string, data?: unknown): Promise<unknown> {
             };
 
             if (
+                event.source !== frameWindow ||
                 message?.type !== 'dialogcreator-browser-command-result' ||
                 message.requestId !== requestId
             ) {
@@ -550,9 +552,56 @@ function installMainWindowResize(): void {
 function installBrowserMenu(composition: BrowserComposition): void {
     const fileInput = document.getElementById('dialogcreator-browser-file-input') as HTMLInputElement | null;
 
+    let pendingFileCommands = Promise.resolve();
+    function runFileCommand(action: () => Promise<unknown>): Promise<void> {
+        pendingFileCommands = pendingFileCommands.then(async () => {
+            await action();
+        }).catch(error => setBrowserStatus(String(error)));
+        return pendingFileCommands;
+    }
+
+    const command = (operation: EditorDocumentCommand) =>
+        sendEditorCommand('document', operation) as Promise<EditorDocumentSnapshot>;
+
+    let downloadedJson: string | null = null;
+
+    function askBeforeReplacing(id: string): Promise<string> {
+        const prompt = document.getElementById(id) as HTMLDialogElement;
+        prompt.returnValue = 'cancel';
+        const decision = new Promise<string>((resolve) => {
+            prompt.addEventListener('close', () => resolve(prompt.returnValue), { once: true });
+        });
+        prompt.showModal();
+        return decision;
+    }
+
+    async function confirmReplacement(): Promise<string | null> {
+        const current = await command({ type: 'inspect' });
+        if (!current.dirty) {
+            return current.json;
+        }
+        // Download links do not report whether the browser's save dialog was canceled.
+        if (downloadedJson !== current.json) {
+            const decision = await askBeforeReplacing('unsaved-dialog');
+            if (decision === 'discard') {
+                return current.json;
+            }
+            if (decision !== 'save' || !await save(current.json)) {
+                return null;
+            }
+        }
+        const decision = await askBeforeReplacing('download-confirmation');
+        return decision === 'continue' ? current.json : null;
+    }
+
     const newDialog = async function(): Promise<void> {
         try {
-            await sendEditorCommand('new');
+            const expected = await confirmReplacement();
+            if (expected === null) {
+                return;
+            }
+            await command({ type: 'new', expected });
+            downloadedJson = null;
             setBrowserStatus('New dialog');
         } catch (error) {
             setBrowserStatus(error instanceof Error ? error.message : String(error));
@@ -572,7 +621,7 @@ function installBrowserMenu(composition: BrowserComposition): void {
     };
 
     document.getElementById('dialogcreator-browser-new')?.addEventListener('click', () => {
-        void newDialog();
+        void runFileCommand(newDialog);
     });
 
     document.getElementById('dialogcreator-browser-load')?.addEventListener('click', () => {
@@ -587,6 +636,10 @@ function installBrowserMenu(composition: BrowserComposition): void {
             return;
         }
 
+        await runFileCommand(() => openFile(file));
+    });
+
+    async function openFile(file: File): Promise<void> {
         const result = await composition.files.readPackage(file);
         if (!result.ok) {
             setBrowserStatus(result.reason);
@@ -594,39 +647,41 @@ function installBrowserMenu(composition: BrowserComposition): void {
         }
 
         try {
-            await sendEditorCommand('load-json', result.json);
+            const expected = await confirmReplacement();
+            if (expected === null) {
+                return;
+            }
+            await command({ type: 'load', data: result.json, expected });
+            downloadedJson = null;
             setBrowserStatus(`Loaded ${result.fileName}`);
         } catch (error) {
             setBrowserStatus(error instanceof Error ? error.message : String(error));
         }
-    });
+    }
 
-    const save = async function(requestedName?: string): Promise<void> {
-        let json = '';
-
+    async function save(snapshot?: string): Promise<boolean> {
         try {
-            json = String(await sendEditorCommand('get-json') || '');
+            const json = snapshot ?? (await command({ type: 'inspect' })).json;
+            const result = composition.files.createPackage(json);
+            if (!result.ok) {
+                throw new Error(result.reason);
+            }
+            downloadDialogPackage(result.fileName, result.blob);
+            downloadedJson = json;
+            setBrowserStatus(`Download started for ${result.fileName}`);
+            return true;
         } catch (error) {
             setBrowserStatus(error instanceof Error ? error.message : String(error));
-            return;
+            return false;
         }
-
-        const result = composition.files.createPackage(json, requestedName);
-        if (!result.ok) {
-            setBrowserStatus(result.reason);
-            return;
-        }
-
-        downloadDialogPackage(result.fileName, result.blob);
-        setBrowserStatus(`Saved ${result.fileName}`);
-    };
+    }
 
     document.getElementById('dialogcreator-browser-save')?.addEventListener('click', () => {
-        void save();
+        void runFileCommand(save);
     });
 
     document.getElementById('dialogcreator-browser-save-as')?.addEventListener('click', () => {
-        void save();
+        void runFileCommand(save);
     });
 
     document.getElementById('dialogcreator-browser-preview')?.addEventListener('click', () => {
@@ -635,20 +690,20 @@ function installBrowserMenu(composition: BrowserComposition): void {
 
     window.addEventListener('message', (event) => {
         const message = event.data as { type?: unknown; command?: unknown };
-        if (message?.type !== 'dialogcreator-browser-shortcut') {
+        if (event.source !== getEditorFrameWindow() || message?.type !== 'dialogcreator-browser-shortcut') {
             return;
         }
 
         switch (String(message.command || '')) {
             case 'new':
-                void newDialog();
+                void runFileCommand(newDialog);
                 break;
             case 'load':
                 loadDialog();
                 break;
             case 'save':
             case 'save-as':
-                void save();
+                void runFileCommand(save);
                 break;
             case 'preview':
                 void previewDialog();
@@ -666,13 +721,13 @@ function installBrowserMenu(composition: BrowserComposition): void {
 
         if (key === 'n') {
             event.preventDefault();
-            void newDialog();
+            void runFileCommand(newDialog);
             return;
         }
 
         if (key === 's') {
             event.preventDefault();
-            void save();
+            void runFileCommand(save);
             return;
         }
 

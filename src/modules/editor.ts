@@ -878,7 +878,7 @@ export const editor: Editor = {
             }
         });
 
-        dialog.properties = editorSettings.dialog;
+        dialog.properties = { ...editorSettings.dialog };
         dialog.i18n = undefined;
 
     },
@@ -1155,7 +1155,7 @@ export const editor: Editor = {
                 }
             }
 
-            dialog.properties = properties;
+            dialog.properties = { ...dialog.properties, ...properties };
 
         } else {
             // alert no dialog
@@ -1780,6 +1780,10 @@ export const editor: Editor = {
             // save on blur
             element.addEventListener('blur', () => {
                 const id = element.id;
+                const key = element.name as keyof DialogProperties;
+                if (String(dialog.properties[key] ?? '') === element.value) {
+                    return;
+                }
                 const idLower = id.toLowerCase();
                 if (idLower === 'dialogwidth' || idLower === 'dialogheight') {
                     const value = element.value;
@@ -1793,7 +1797,7 @@ export const editor: Editor = {
                         const dialogprops = renderutils.collectDialogProperties();
                         editor.updateDialogArea(dialogprops);
                     }
-                } else if (idLower === 'dialogname' || idLower === 'dialogtitle' || idLower === 'dialoglanguage' || idLower === 'dialogruntimeprovider') {
+                } else if (idLower === 'dialogname' || idLower === 'dialogtitle' || idLower === 'dialoglanguage' || idLower === 'dialogruntimeprovider' || idLower === 'dialogdependencies') {
                     // Update text metadata into dialog properties as well
                     const dialogprops = renderutils.collectDialogProperties();
                     editor.updateDialogArea(dialogprops);
@@ -1983,7 +1987,9 @@ export const editor: Editor = {
     loadDialogFromJson: function(data: unknown) {
         try {
             const obj = typeof data === 'string' ? JSON.parse(data) : data;
-            if (!obj || !obj.properties) return;
+            if (!obj || !obj.properties || typeof obj.properties !== 'object') {
+                throw new Error('Dialog properties are missing.');
+            }
 
             // Before replacing content, clear any current selection and hide properties panel
             // so stale properties from a previously selected element do not linger.
@@ -2225,7 +2231,7 @@ export const editor: Editor = {
             });
             refreshElementAnchors(dialog.canvas);
         } catch (error) {
-            console.error('loadDialogFromJson failed', error);
+            throw new Error('Could not load the dialog.', { cause: error });
         }
     }
 }

@@ -314,6 +314,7 @@ const checkEditor = async function(page, editor) {
         mimeType: "application/zip",
         buffer: Buffer.from(saved.bytes)
     });
+    await page.locator('#download-confirmation button[value=continue]').click();
     await editor.waitForFunction((node) => !node.isConnected, oldLabel);
     await label.waitFor();
     await settleLayout(editor);
@@ -931,6 +932,7 @@ const checkGroupedAttachments = async function(page, editor) {
     };
     const spec = { position: "right", align: "middle", gap: 10, offset: 1.5 };
     await uploadDialog(page, source);
+    await page.getByRole("button", { name: "Don't Save", exact: true }).click();
     await editor.waitForFunction(() => {
         return document.getElementById("dialogName").value === "GroupedAnchoringContract";
     });
@@ -969,6 +971,7 @@ const checkGroupedAttachments = async function(page, editor) {
         mimeType: "application/zip",
         buffer: Buffer.from(saved.bytes)
     });
+    await page.locator('#download-confirmation button[value=continue]').click();
     await editor.waitForFunction((node) => !node.isConnected, oldGroup);
     await settleLayout(editor);
     assert.strictEqual(await groups.count(), 2);

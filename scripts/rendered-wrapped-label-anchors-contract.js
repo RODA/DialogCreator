@@ -371,6 +371,7 @@ const checkOpticalMiddle = async function(page, editor) {
     await page.locator("#dialogcreator-browser-file-input").setInputFiles({
         name: "OpticalMiddle.dc.zip", mimeType: "application/zip", buffer: makePackage(source)
     });
+    await page.getByRole("button", { name: "Don't Save", exact: true }).click();
     await editor.locator(caption).click();
     await settle(editor);
     const middle = await measureLabel(editor, "caption", "follower");

@@ -14,7 +14,7 @@ import {
     dialogNameFromJson,
     validateDialogJsonForSave
 } from "../../core/document/dialogDocumentRules";
-import { requestEditorDialogJson } from "./electronEditorDocumentBridge";
+import { runEditorDocumentCommand } from "./electronEditorDocumentBridge";
 import {
     clearRecentDialogPaths as clearStoredRecentDialogPaths,
     loadRecentDialogPaths,
@@ -36,10 +36,9 @@ const DIALOG_OPEN_FILTERS: Electron.FileFilter[] = [
 ];
 
 export class ElectronDialogDocumentSession {
-    private lastSavedJson = '';
     private currentFilePath: string | null = null;
     private dialogModified = false;
-    private pendingCanonicalUpdate = false;
+    private documentCommandActive = false;
     private quittingInProgress = false;
 
     constructor(private readonly options: ElectronDialogDocumentSessionOptions) {}
@@ -70,85 +69,97 @@ export class ElectronDialogDocumentSession {
         } catch { /* noop */ }
     }
 
-    handleDocumentJsonUpdated(json: string): void {
-        try {
-            if (this.pendingCanonicalUpdate) {
-                this.lastSavedJson = json;
-                this.dialogModified = false;
-                this.pendingCanonicalUpdate = false;
-                this.updateWindowTitle();
-                return;
-            }
-
-            const same = json === (this.lastSavedJson || '');
-            this.dialogModified = !same;
-            this.updateWindowTitle();
-        } catch {
-            // ignore errors computing dirty state
-        }
+    setModified(value: boolean): void {
+        this.dialogModified = value;
+        this.updateWindowTitle();
     }
 
-    async loadDialogFromPath(filePath: string): Promise<void> {
-        const editorWindow = this.options.getEditorWindow();
+    private async confirmReplacement(action: string): Promise<string | null> {
+        const window = this.options.getEditorWindow();
+        const current = await runEditorDocumentCommand(window, { type: 'inspect' });
+        if (!current.dirty) {
+            return current.json;
+        }
 
+        const reload = action === 'reloading';
+        const { response } = await dialog.showMessageBox(window, {
+            type: 'question',
+            buttons: reload ? ['Reload', 'Cancel'] : ['Save', "Don't Save", 'Cancel'],
+            defaultId: 0,
+            cancelId: reload ? 1 : 2,
+            message: reload ? 'Reload this dialog from disk and discard unsaved changes?'
+                : `Save changes to this dialog before ${action}?`
+        });
+        if (reload) {
+            return response === 0 ? current.json : null;
+        }
+        if (response === 1) {
+            return current.json;
+        }
+        if (response === 0 && await this.saveCurrentDialog({}, current.json)) {
+            return current.json;
+        }
+        return null;
+    }
+
+    async loadDialogFromPath(filePath: string, reload = false): Promise<void> {
         try {
-            const content = this.readDialogFromPath(filePath);
-            editorWindow.webContents.send('load-dialog-json', content);
-            this.pendingCanonicalUpdate = true;
-            this.dialogModified = false;
+            const expected = await this.confirmReplacement(reload ? 'reloading' : 'opening another dialog');
+            if (expected === null) {
+                return;
+            }
+            const data = this.readDialogFromPath(filePath);
+            await runEditorDocumentCommand(this.options.getEditorWindow(), { type: 'load', data, expected });
+            this.setModified(false);
             this.setCurrentDialogPath(filePath);
             this.addRecentDialogPath(filePath);
-            this.updateWindowTitle();
-        } catch (e: any) {
-            dialog.showErrorBox('Load failed', String((e && e.message) ? e.message : e));
+        } catch (error) {
+            dialog.showErrorBox('Load failed', String(error));
         }
     }
 
     async reloadCurrentDialogFromDisk(): Promise<void> {
-        const editorWindow = this.options.getEditorWindow();
+        if (this.currentFilePath) {
+            await this.loadDialogFromPath(this.currentFilePath, true);
+        }
+    }
 
+    private async runDocumentCommand(action: () => Promise<unknown>): Promise<void> {
+        if (this.documentCommandActive) {
+            return;
+        }
+        this.documentCommandActive = true;
         try {
-            if (!this.currentFilePath || this.currentFilePath.trim().length === 0) return;
-            if (!editorWindow || editorWindow.isDestroyed()) return;
-
-            if (this.dialogModified) {
-                const res = await dialog.showMessageBox(editorWindow, {
-                    type: 'question',
-                    buttons: ['Reload', 'Cancel'],
-                    defaultId: 0,
-                    cancelId: 1,
-                    message: 'Reload this dialog from disk and discard unsaved changes?'
-                });
-
-                if (res.response !== 0) return;
-            }
-
-            await this.loadDialogFromPath(this.currentFilePath);
-        } catch (e: any) {
-            dialog.showErrorBox('Reload failed', String((e && e.message) ? e.message : e));
+            await action();
+        } finally {
+            this.documentCommandActive = false;
         }
     }
 
     async confirmQuitIfDirty(): Promise<boolean> {
+        if (this.documentCommandActive) {
+            return false;
+        }
+        this.documentCommandActive = true;
         try {
-            const editorWindow = this.options.getEditorWindow();
-            if (!this.dialogModified) return true;
-            if (!editorWindow || editorWindow.isDestroyed()) return true;
-
-            const res = await dialog.showMessageBox(editorWindow, {
-                type: 'question',
-                buttons: ['Save', "Don't Save", 'Cancel'],
+            const expected = await this.confirmReplacement('quitting');
+            if (expected === null) {
+                return false;
+            }
+            const current = await runEditorDocumentCommand(this.options.getEditorWindow(), { type: 'inspect' });
+            return current.json === expected;
+        } catch (error) {
+            const result = await dialog.showMessageBox({
+                type: 'warning',
+                message: 'The editor could not check for unsaved changes.',
+                detail: String(error),
+                buttons: ['Cancel', 'Quit Without Saving'],
                 defaultId: 0,
-                cancelId: 2,
-                message: 'Do you want to save changes to this dialog before quitting?'
+                cancelId: 0
             });
-
-            if (res.response === 2) return false;
-            if (res.response === 1) return true;
-
-            return this.saveCurrentDialog({ cancelMeansFailure: true });
-        } catch {
-            return true;
+            return result.response === 1;
+        } finally {
+            this.documentCommandActive = false;
         }
     }
 
@@ -157,9 +168,7 @@ export class ElectronDialogDocumentSession {
             {
                 label: 'New',
                 accelerator: 'CommandOrControl+N',
-                click: async () => {
-                    await this.createNewDialog();
-                }
+                click: () => this.runDocumentCommand(() => this.createNewDialog())
             },
             {
                 label: 'Preview',
@@ -172,17 +181,13 @@ export class ElectronDialogDocumentSession {
             {
                 label: 'Load',
                 accelerator: 'CommandOrControl+L',
-                click: async () => {
-                    await this.openDialogFromNativePicker();
-                }
+                click: () => this.runDocumentCommand(() => this.openDialogFromNativePicker())
             },
             {
                 label: 'Reload from disk',
                 accelerator: 'CommandOrControl+R',
                 enabled: !!this.currentFilePath,
-                click: async () => {
-                    await this.reloadCurrentDialogFromDisk();
-                }
+                click: () => this.runDocumentCommand(() => this.reloadCurrentDialogFromDisk())
             },
             {
                 label: 'Recently used',
@@ -191,16 +196,12 @@ export class ElectronDialogDocumentSession {
             {
                 label: 'Save',
                 accelerator: 'CommandOrControl+S',
-                click: async () => {
-                    await this.saveCurrentDialog();
-                }
+                click: () => this.runDocumentCommand(() => this.saveCurrentDialog())
             },
             {
                 label: 'Save as ...',
                 accelerator: 'Shift+CommandOrControl+S',
-                click: async () => {
-                    await this.saveCurrentDialog({ forceSaveAs: true });
-                }
+                click: () => this.runDocumentCommand(() => this.saveCurrentDialog({ forceSaveAs: true }))
             }
         ];
 
@@ -341,9 +342,7 @@ export class ElectronDialogDocumentSession {
         const items: MenuItemConstructorOptions[] = recents.map((filePath) => ({
             label: path.basename(filePath),
             sublabel: filePath,
-            click: () => {
-                void this.loadDialogFromPath(filePath);
-            }
+            click: () => this.runDocumentCommand(() => this.loadDialogFromPath(filePath))
         }));
 
         items.push({ type: 'separator' });
@@ -358,58 +357,16 @@ export class ElectronDialogDocumentSession {
     }
 
     private async createNewDialog(): Promise<void> {
-        const editorWindow = this.options.getEditorWindow();
-        const current = await requestEditorDialogJson(editorWindow);
-        const isSame = current && this.lastSavedJson && current === this.lastSavedJson;
-
-        if (!current || !isSame) {
-            const shouldContinue = await this.confirmDiscardOrSaveBeforeNew(current);
-            if (!shouldContinue) return;
-        }
-
-        editorWindow.webContents.send('newDialogClear');
-        editorWindow.webContents.send('reset-dialog-properties', {
-            name: 'NewDialog',
-            title: 'New dialog',
-            language: 'en_US',
-            runtimeProvider: 'R'
-        });
-        this.setCurrentDialogPath(null);
-        this.pendingCanonicalUpdate = true;
-        this.dialogModified = false;
-        this.updateWindowTitle();
-    }
-
-    private async confirmDiscardOrSaveBeforeNew(current: string): Promise<boolean> {
-        const editorWindow = this.options.getEditorWindow();
-        const res = await dialog.showMessageBox(editorWindow, {
-            type: 'question',
-            buttons: ['Save', "Don't Save", 'Cancel'],
-            defaultId: 0,
-            cancelId: 2,
-            message: 'Do you want to save changes to this dialog before creating a new one?'
-        });
-
-        if (res.response === 2) return false;
-        if (res.response !== 0) return true;
-
         try {
-            const { canceled, filePath } = await dialog.showSaveDialog(editorWindow, {
-                title: 'Save dialog',
-                filters: DIALOG_SAVE_FILTERS,
-                defaultPath: this.defaultDialogSavePath(current)
-            });
-
-            if (canceled || !filePath) return false;
-
-            this.writeDialogToPath(filePath, current);
-            this.lastSavedJson = current;
-            this.setCurrentDialogPath(filePath);
-            this.addRecentDialogPath(filePath);
-            return true;
-        } catch (e: any) {
-            dialog.showErrorBox('Save failed', String((e && e.message) ? e.message : e));
-            return false;
+            const expected = await this.confirmReplacement('creating a new dialog');
+            if (expected === null) {
+                return;
+            }
+            await runEditorDocumentCommand(this.options.getEditorWindow(), { type: 'new', expected });
+            this.setModified(false);
+            this.setCurrentDialogPath(null);
+        } catch (error) {
+            dialog.showErrorBox('New dialog failed', String(error));
         }
     }
 
@@ -427,35 +384,31 @@ export class ElectronDialogDocumentSession {
 
     private async saveCurrentDialog(options: {
         forceSaveAs?: boolean;
-        cancelMeansFailure?: boolean;
-    } = {}): Promise<boolean> {
+    } = {}, snapshot?: string): Promise<boolean> {
         const editorWindow = this.options.getEditorWindow();
 
         try {
-            const data = await requestEditorDialogJson(editorWindow);
-            if (!options.forceSaveAs && this.canSaveDirectlyToCurrentPath()) {
-                this.writeDialogToPath(this.currentFilePath!, data);
-                this.lastSavedJson = data;
-                this.addRecentDialogPath(this.currentFilePath!);
-                this.dialogModified = false;
-                this.updateWindowTitle();
-                return true;
+            const data = snapshot ?? (await runEditorDocumentCommand(editorWindow, { type: 'inspect' })).json;
+            let destination = this.currentFilePath;
+            if (options.forceSaveAs || !this.canSaveDirectlyToCurrentPath()) {
+                const { canceled, filePath } = await dialog.showSaveDialog(editorWindow, {
+                    title: options.forceSaveAs ? 'Save dialog As...' : 'Save dialog',
+                    filters: DIALOG_SAVE_FILTERS,
+                    defaultPath: this.defaultDialogSavePath(data)
+                });
+                if (canceled || !filePath) {
+                    return false;
+                }
+                destination = filePath;
             }
-
-            const { canceled, filePath } = await dialog.showSaveDialog(editorWindow, {
-                title: options.forceSaveAs ? 'Save dialog As...' : 'Save dialog',
-                filters: DIALOG_SAVE_FILTERS,
-                defaultPath: this.defaultDialogSavePath(data)
-            });
-
-            if (canceled || !filePath) return !options.cancelMeansFailure;
-
-            this.writeDialogToPath(filePath, data);
-            this.lastSavedJson = data;
-            this.setCurrentDialogPath(filePath);
-            this.addRecentDialogPath(filePath);
-            this.dialogModified = false;
-            this.updateWindowTitle();
+            if (!destination) {
+                return false;
+            }
+            this.writeDialogToPath(destination, data);
+            const current = await runEditorDocumentCommand(editorWindow, { type: 'saved', json: data });
+            this.setModified(current.dirty);
+            this.setCurrentDialogPath(destination);
+            this.addRecentDialogPath(destination);
             return true;
         } catch (e: any) {
             dialog.showErrorBox('Save failed', String((e && e.message) ? e.message : e));

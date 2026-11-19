@@ -17,7 +17,7 @@ export interface Editor {
     initializeDialogProperties: () => void;
     stringifyDialog: () => string;
     previewDialog: () => void;
-    loadDialogFromJson?: (data: unknown) => void;
+    loadDialogFromJson: (data: unknown) => void;
     duplicateElement: (elementId: string) => void;
     // arrange/z-order actions
     bringSelectedToFront: () => void;

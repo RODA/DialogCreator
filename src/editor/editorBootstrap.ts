@@ -21,7 +21,7 @@ import {
     onElementProperties,
     requestElementProperties
 } from "../core/catalog/elementCatalogIpc";
-import { sendDialogDocumentJsonUpdated } from "../core/document/dialogDocumentIpc";
+import { dialogDocumentChannels } from "../core/document/dialogDocumentIpc";
 import { openHostSecondWindow } from "../core/host/dialogChildWindow";
 import { installElementAnchorProperties, refreshElementAnchorProperties } from './elementAnchorProperties';
 import {
@@ -451,8 +451,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     };
     const sendJsonToMain = () => {
         try {
-            // const json = editor.stringifyDialog();
-            sendDialogDocumentJsonUpdated(coms, editor.stringifyDialog());
+            coms.sendTo('main', dialogDocumentChannels.dirtyChanged, documents.snapshot().dirty);
         } catch { /* noop */ }
     };
     const scheduleJsonUpdate = debounce(sendJsonToMain, 300);
@@ -738,63 +737,22 @@ window.addEventListener("DOMContentLoaded", async () => {
         if (ungroupBtn) ungroupBtn.disabled = true;
     });
 
-    installEditorDocumentController({
+    const documents = installEditorDocumentController({
         transport: rendererTransport,
         editor,
-        dialog,
-        scheduleJsonUpdate,
         setElementSelected(value: boolean): void {
             elementSelected = value;
         }
     });
 
-    (window as unknown as {
-        dialogCreatorEditorActions?: {
-            getDialogJson(): string;
-            loadDialogJson(data: unknown): void;
-            newDialog(): void;
-            previewDialog(): void;
-        };
-    }).dialogCreatorEditorActions = {
-        getDialogJson(): string {
-            return editor.stringifyDialog();
-        },
-        loadDialogJson(data: unknown): void {
-            editor.loadDialogFromJson?.(data);
-            setTimeout(() => {
-                try { scheduleJsonUpdate(); } catch {}
-            }, 300);
-        },
-        newDialog(): void {
-            editor.selectAll?.();
-            editor.removeSelectedElement?.();
-            dialog.customJS = '';
-            dialog.i18n = undefined;
-            if (dialog.syntax) {
-                dialog.syntax.command = '';
-            }
-
-            const setDialogInput = function(id: string, value: string): void {
-                const input = document.getElementById(id) as HTMLInputElement | null;
-                if (!input) return;
-                input.value = value;
-                input.dispatchEvent(new Event('change', { bubbles: true }));
-                input.dispatchEvent(new Event('blur', { bubbles: true }));
-            };
-
-            setDialogInput('dialogName', 'NewDialog');
-            setDialogInput('dialogTitle', 'New dialog');
-            setDialogInput('dialogLanguage', 'en_US');
-            setDialogInput('dialogRuntimeProvider', 'R');
-            setDialogInput('dialogDependencies', '');
-            setTimeout(() => {
-                try { scheduleJsonUpdate(); } catch {}
-            }, 300);
-        },
-        previewDialog(): void {
-            editor.previewDialog();
+    Object.assign(window, {
+        dialogCreatorEditorActions: {
+            documentCommand: documents.execute,
+            getDialogJson: () => editor.stringifyDialog(),
+            loadDialogJson: documents.load,
+            previewDialog: () => editor.previewDialog()
         }
-    };
+    });
 });
 
 // Hot-reload linked CSS stylesheets without reloading the window

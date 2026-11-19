@@ -1,57 +1,15 @@
+import { v4 as uuidv4 } from 'uuid';
 import type { RendererTransport } from '../core/ipc/rendererTransport';
-import type { Dialog } from '../interfaces/dialog';
-
-export interface EditorDocumentControllerEditor {
-    stringifyDialog(): string;
-    loadDialogFromJson?(data: unknown): void;
-    selectAll?(): void;
-    removeSelectedElement?(): void;
-}
+import { dialogDocumentChannels, type EditorDocumentCommand, type EditorDocumentSnapshot } from '../core/document/dialogDocumentIpc';
+import { editorSettings } from '../modules/settings';
 
 export interface EditorDocumentControllerOptions {
     transport: RendererTransport;
-    editor: EditorDocumentControllerEditor;
-    dialog: Dialog;
-    scheduleJsonUpdate(): void;
-    setElementSelected(value: boolean): void;
-}
-
-function clearDialogCustomState(dialog: Dialog): void {
-    dialog.customJS = '';
-    dialog.i18n = undefined;
-
-    if (!dialog.syntax) {
-        dialog.syntax = { command: '', defaultElements: [] };
-        return;
-    }
-
-    dialog.syntax.command = '';
-}
-
-function updateDialogPropertyInput(id: string, value: string): void {
-    const input = document.getElementById(id) as HTMLInputElement | null;
-    if (!input) {
-        return;
-    }
-
-    input.value = value;
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    input.dispatchEvent(new Event('blur', { bubbles: true }));
-}
-
-function resetDialogProperties(payload: unknown): void {
-    const data = payload as {
-        name?: string;
-        title?: string;
-        language?: string;
-        runtimeProvider?: string;
+    editor: {
+        stringifyDialog(): string;
+        loadDialogFromJson(data: unknown): void;
     };
-
-    updateDialogPropertyInput('dialogName', String(data.name ?? 'NewDialog'));
-    updateDialogPropertyInput('dialogTitle', String(data.title ?? 'New dialog'));
-    updateDialogPropertyInput('dialogLanguage', String(data.language ?? 'en_US'));
-    updateDialogPropertyInput('dialogRuntimeProvider', String(data.runtimeProvider ?? 'R'));
-    updateDialogPropertyInput('dialogDependencies', '');
+    setElementSelected(value: boolean): void;
 }
 
 function disableButton(id: string): void {
@@ -100,64 +58,59 @@ function clearStalePropertiesPanel(
 
 export function installEditorDocumentController(
     options: EditorDocumentControllerOptions
-): void {
-    const transport = options.transport;
+) {
+    const { editor, transport } = options;
+    let savedJson = editor.stringifyDialog();
 
-    transport.on('request-dialog-json', () => {
-        try {
-            transport.send('send-to', 'main', 'dialog-json', options.editor.stringifyDialog());
-        } catch {
-            transport.send('send-to', 'main', 'dialog-json', '');
-        }
-    });
+    function snapshot(): EditorDocumentSnapshot {
+        const json = editor.stringifyDialog();
+        return { json, dirty: json !== savedJson };
+    }
 
-    transport.on('load-dialog-json', (data: unknown) => {
+    function load(data: unknown): void {
+        const previous = editor.stringifyDialog();
         try {
-            options.editor.loadDialogFromJson?.(data);
+            editor.loadDialogFromJson(data);
         } catch (error) {
-            console.error('Failed to load dialog JSON', error);
+            editor.loadDialogFromJson(previous);
+            throw error;
+        }
+        clearStalePropertiesPanel(options.setElementSelected);
+        savedJson = editor.stringifyDialog();
+    }
+
+    function execute(command: EditorDocumentCommand): EditorDocumentSnapshot {
+        // Property editors commit on blur, including when a native menu has focus.
+        const focused = document.activeElement;
+        if (focused instanceof HTMLInputElement || focused instanceof HTMLSelectElement) {
+            focused.blur();
         }
 
-        setTimeout(() => {
-            try {
-                options.scheduleJsonUpdate();
-            } catch {
-                // Dirty-state refresh is best-effort after load.
+        if (command.type === 'saved') {
+            savedJson = command.json;
+        } else if (command.type === 'new' || command.type === 'load') {
+            if (editor.stringifyDialog() !== command.expected) {
+                throw new Error('The dialog changed while the command was open. Please try again.');
             }
-        }, 300);
-    });
-
-    transport.on('newDialogClear', () => {
-        options.editor.selectAll?.();
-        options.editor.removeSelectedElement?.();
-
-        try {
-            clearDialogCustomState(options.dialog);
-        } catch {
-            // State reset is best-effort while the editor is rebuilding.
-        }
-    });
-
-    transport.on('reset-dialog-properties', (payload: unknown = {}) => {
-        try {
-            resetDialogProperties(payload);
-        } catch {
-            // Property reset is best-effort during New.
-        }
-    });
-
-    transport.on('load-dialog-json', () => {
-        setTimeout(() => clearStalePropertiesPanel(options.setElementSelected), 0);
-    });
-
-    transport.on('newDialogClear', () => {
-        setTimeout(() => clearStalePropertiesPanel(options.setElementSelected), 0);
-        setTimeout(() => {
-            try {
-                options.scheduleJsonUpdate();
-            } catch {
-                // Dirty-state refresh is best-effort after New.
+            if (command.type === 'load') {
+                load(command.data);
+            } else {
+                load({ id: uuidv4(), properties: { ...editorSettings.dialog }, elements: [] });
             }
-        }, 300);
+        }
+
+        return snapshot();
+    }
+
+    transport.on(dialogDocumentChannels.command, (id, command) => {
+        try {
+            const result = execute(command as EditorDocumentCommand);
+            transport.send(dialogDocumentChannels.reply, id, result);
+        } catch (error) {
+            transport.send(dialogDocumentChannels.reply, id, null, String(error));
+        }
     });
+
+    transport.on('load-dialog-json', load);
+    return { execute, snapshot, load };
 }

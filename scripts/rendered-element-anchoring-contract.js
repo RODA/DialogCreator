@@ -129,10 +129,13 @@ const packageBytes = function(source) {
     return Buffer.from(createPackage(JSON.stringify(source)));
 };
 
-const upload = async function(page, editor, source) {
+const upload = async function(page, editor, source, decision) {
     await page.locator("#dialogcreator-browser-file-input").setInputFiles({
         name: `${source.properties.name}.dc.zip`, mimeType: "application/zip", buffer: packageBytes(source)
     });
+    if (decision) {
+        await page.getByRole("button", { name: decision, exact: true }).click();
+    }
     await editor.waitForFunction((name) => document.getElementById("dialogName").value === name, source.properties.name);
     await settle(editor);
 };
@@ -162,6 +165,7 @@ const reopen = async function(page, editor, saved) {
     await page.locator("#dialogcreator-browser-file-input").setInputFiles({
         name: saved.fileName, mimeType: "application/zip", buffer: saved.bytes
     });
+    await page.locator('#download-confirmation button[value=continue]').click();
     await editor.waitForFunction((node) => !node.isConnected, old);
     await settle(editor);
 };
@@ -324,7 +328,7 @@ const checkCycles = async function(page, editor) {
     await checkRelation(editor, source.elements.find((element) => element.id === "valid_branch"), "Independent valid branch");
 
     source = cycleDialog(true);
-    await upload(page, editor, source);
+    await upload(page, editor, source, "Don't Save");
     const warning = editor.locator(".element-anchor-warning:visible");
     assert.ok(await warning.count() > 0, "Imported cycles and missing dependencies must be visible");
     assert.match(await warning.textContent(), /cycle|circular/i);
@@ -369,7 +373,7 @@ const checkGroupedChain = async function(page, editor) {
         id: "chain_group", type: "Group", nameid: "chainGroup", left: 110, top: 110,
         elementIds: [root.id, middle.id, tail.id]
     }, tail, middle, root]);
-    await upload(page, editor, source);
+    await upload(page, editor, source, "Continue");
     await elementById(editor, root.id).click({ button: "right" });
     await editor.locator('#element-context-menu [data-action="duplicate"]').click();
     await settle(editor);

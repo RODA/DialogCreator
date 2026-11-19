@@ -1,3 +1,4 @@
+import type { EditorDocumentCommand, EditorDocumentSnapshot } from '../core/document/dialogDocumentIpc';
 import { bootEditor } from '../editor/editorBootstrap';
 import type { DialogChildWindowArgs } from '../core/host/dialogChildWindow';
 import { createBrowserRendererTransport } from './browserRendererTransport';
@@ -295,12 +296,7 @@ function installBrowserShortcuts(): void {
 
         if (key === 'n') {
             event.preventDefault();
-            const actions = (window as BrowserPanelWindow & {
-                dialogCreatorEditorActions?: {
-                    newDialog(): void;
-                };
-            }).dialogCreatorEditorActions;
-            actions?.newDialog();
+            sendBrowserShortcut('new');
             return;
         }
 
@@ -380,7 +376,7 @@ window.addEventListener('message', (event) => {
         return;
     }
 
-    if (message?.type === 'dialogcreator-browser-command') {
+    if (event.source === window.parent && message?.type === 'dialogcreator-browser-command') {
         handleBrowserCommand(message);
     }
 });
@@ -395,9 +391,7 @@ function handleBrowserCommand(message: {
     try {
         const actions = (window as BrowserPanelWindow & {
             dialogCreatorEditorActions?: {
-                getDialogJson(): string;
-                loadDialogJson(data: unknown): void;
-                newDialog(): void;
+                documentCommand(command: EditorDocumentCommand): EditorDocumentSnapshot;
                 previewDialog(): void;
             };
         }).dialogCreatorEditorActions;
@@ -408,14 +402,8 @@ function handleBrowserCommand(message: {
 
         let result: unknown = true;
         switch (String(message.command || '')) {
-            case 'get-json':
-                result = actions.getDialogJson();
-                break;
-            case 'load-json':
-                actions.loadDialogJson(message.data);
-                break;
-            case 'new':
-                actions.newDialog();
+            case 'document':
+                result = actions.documentCommand(message.data as EditorDocumentCommand);
                 break;
             case 'preview':
                 actions.previewDialog();

@@ -96,8 +96,8 @@ async function handleMainChannel(
         case hostWindowChannels.closePreviewWindow:
             closeSecondWindow(options);
             break;
-        case dialogDocumentChannels.documentJsonUpdated:
-            options.documentSession().handleDocumentJsonUpdated(String(args[0] ?? ''));
+        case dialogDocumentChannels.dirtyChanged:
+            options.documentSession().setModified(args[0] === true);
             break;
         case appUpdateChannels.button:
             options.updateService().handleUpdateButton();

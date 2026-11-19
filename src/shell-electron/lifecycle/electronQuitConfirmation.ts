@@ -43,9 +43,6 @@ export function installElectronQuitConfirmation(
                     app.quit();
                 }
             })
-            .catch(() => {
-                session.markQuitting();
-                app.quit();
-            });
+            .catch((error) => console.error(error));
     });
 }

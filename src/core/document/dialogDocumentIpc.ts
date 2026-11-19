@@ -1,12 +1,16 @@
-import type { HostCommandTransport } from "../host/hostTransport";
+export type EditorDocumentCommand =
+    | { type: 'inspect' }
+    | { type: 'saved'; json: string }
+    | { type: 'new'; expected: string }
+    | { type: 'load'; expected: string; data: unknown };
+
+export interface EditorDocumentSnapshot {
+    json: string;
+    dirty: boolean;
+}
 
 export const dialogDocumentChannels = {
-    documentJsonUpdated: 'document-json-updated'
+    command: 'editor-document-command',
+    reply: 'editor-document-reply',
+    dirtyChanged: 'document-dirty-changed'
 } as const;
-
-export function sendDialogDocumentJsonUpdated(
-    transport: HostCommandTransport,
-    json: string
-): void {
-    transport.sendTo('main', dialogDocumentChannels.documentJsonUpdated, json);
-}

@@ -331,3 +331,12 @@ textarea {
     border: 0;
     background: #ffffff;
 }
+
+#unsaved-dialog,
+#download-confirmation {
+    font: inherit;
+    color: inherit;
+    border: 1px solid var(--web-shell-border);
+    border-radius: 6px;
+    padding: 8px 18px 16px;
+}

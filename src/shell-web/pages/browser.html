@@ -66,6 +66,23 @@
                 <input type="file" id="dialogcreator-browser-file-input" accept=".dc.zip" hidden>
             </nav>
 
+            <dialog id="unsaved-dialog" aria-labelledby="unsaved-question">
+                <form method="dialog">
+                    <p id="unsaved-question">Save changes to the current dialog?</p>
+                    <button value="save" autofocus>Save</button>
+                    <button value="discard">Don't Save</button>
+                    <button value="cancel">Cancel</button>
+                </form>
+            </dialog>
+
+            <dialog id="download-confirmation" aria-labelledby="download-question">
+                <form method="dialog">
+                    <p id="download-question">Continue after saving the downloaded dialog.</p>
+                    <button value="continue">Continue</button>
+                    <button value="cancel" autofocus>Cancel</button>
+                </form>
+            </dialog>
+
             <main id="dialogcreator-browser-desktop" class="web-desktop">
                 <section
                     id="dialogcreator-main-window"
