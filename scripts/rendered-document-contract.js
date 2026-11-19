@@ -22,11 +22,16 @@ async function main() {
         const initial = await snapshot();
         const source = {
             id: "imported", properties: { ...initial.properties, name: "Fixture", width: "510" },
-            elements: []
+            syntax: { command: "example()", defaultElements: ["entry"] }, elements: [
+                { type: "Group", id: "group", nameid: "settingsGroup", left: 10, top: 10, elementIds: ["caption", "entry"] },
+                { type: "Label", id: "caption", nameid: "caption", left: 20, top: 20, value: "00123" },
+                { type: "Input", id: "entry", nameid: "entry", left: 20, top: 50, value: "00124" },
+                { type: "Button", id: "button", nameid: "button1", left: 20, top: 20, label: "false" }
+            ]
         };
         const archive = Buffer.from(zipSync({
             "dialog.json": strToU8(JSON.stringify(source)),
-            "actions.js": strToU8("")
+            "actions.js": strToU8("log(settingsGroup);")
         }, { level: 6 }));
         assert.equal(archive.readUInt16LE(8), 8, "Fixture uses DEFLATE");
         const upload = () => page.locator("#dialogcreator-browser-file-input").setInputFiles({
@@ -58,10 +63,29 @@ async function main() {
         await downloadConfirmation.getByText("Continue", { exact: true }).click();
         await page.getByText("Loaded Fixture.dc.zip", { exact: true }).waitFor();
 
+        const saved = await download(() => menu("save"));
+        assert.deepEqual(saved.syntax, source.syntax);
+        assert.equal(saved.customJS, "log(settingsGroup);");
+        assert.deepEqual(saved.elements.map(el => el.id), ["group", "caption", "entry", "button"]);
+        assert.equal(saved.elements[0].nameid, "settingsGroup");
+        assert.equal(saved.elements[1].value, "00123");
+        assert.equal(saved.elements[2].value, "00124");
+        assert.equal(saved.elements[3].label, "false");
+        assert.equal(typeof saved.elements[3].left, "number");
+
+        await menu("preview");
+        const preview = editor.frameLocator("#dialogcreator-browser-panel iframe");
+        const canvas = preview.locator(".preview-canvas");
+        await canvas.waitFor();
+        assert.deepEqual(await canvas.evaluate(node => Array.from(node.children)
+            .filter(el => el.matches(".element-group,.element-wrapper")).map(el => el.id)), ["group", "button"]);
+        assert.equal(await preview.locator(".customjs-error").count(), 0);
+        await editor.getByRole("button", { name: "Close", exact: true }).click();
+
         await addLabel.click();
         await editor.locator("#dialogName").press("Control+n");
         await prompt.getByText("Cancel").click();
-        assert.equal((await snapshot()).elements.length, 1);
+        assert.equal((await snapshot()).elements.length, 5);
         await menu("new");
         await prompt.getByText("Don't Save").click();
         await page.getByText("New dialog", { exact: true }).waitFor();
@@ -71,7 +95,7 @@ async function main() {
         assert.deepEqual(fresh.properties, initial.properties);
         assert.deepEqual(fresh.syntax, initial.syntax);
         assert.equal(fresh.elements.length, 0);
-        console.log("Browser document replacement passed.");
+        console.log("Browser document replacement, compressed import, package contents and Preview stacking passed.");
     } finally {
         await browser.close();
         await server.close();

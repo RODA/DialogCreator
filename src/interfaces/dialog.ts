@@ -31,7 +31,7 @@ export interface Dialog {
     elements: { [key: string]: HTMLElement };
     syntax: {
         command: string,
-        defaultElements: []
+        defaultElements: unknown[]
     };
     i18n?: DialogI18n;
     customJS: string;

@@ -1,3 +1,4 @@
+import { restoreDialogStackingOrder } from './stackingOrder';
 import { clonePreviewDialog, uniqueLocales, formatLocaleName, localizeDialogDocument as localizePreviewDialog, createDialogMessageTranslator } from './documentLocalization';
 import { rendererEnvironment as coms } from './environment';
 import { utils } from '../library/utils';
@@ -932,6 +933,9 @@ export function createDialogRenderer(
                 } catch { /* ignore sizing issues */ }
 
                 canvas.appendChild(group);
+            }
+            if (groups.length) {
+                restoreDialogStackingOrder(canvas, allElements);
             }
         } catch { /* ignore group reconstruction errors */ }
 

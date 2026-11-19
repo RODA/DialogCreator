@@ -16,6 +16,8 @@ import {
     moveAnchoredElement,
     refreshElementAnchors
 } from '../library/elementAnchoring';
+import { ELEMENT_ANCHOR_PROPERTY_TYPES } from '../core/layout/elementAnchoring';
+import { restoreDialogStackingOrder } from '../renderer/stackingOrder';
 import { refreshElementAnchorProperties } from '../editor/elementAnchorProperties';
 
 let lastContextTargetId: string | null = null;
@@ -339,6 +341,10 @@ function inferKindFromTemplate(template: Record<string, unknown>, key: string): 
 }
 
 function coerceDatasetValue(raw: string, kind: PropertyKind | undefined, templateValue: unknown): unknown {
+    if (kind === 'string') {
+        return raw;
+    }
+
     if (kind === 'boolean') {
         return utils.isTrue(raw);
     }
@@ -1875,20 +1881,20 @@ export const editor: Editor = {
             const typeName = String(node.dataset.type || node.tagName || '');
             const template = resolveTemplateForType(typeName);
 
+            const kinds: Record<string, PropertyKind> = {
+                ...elementPropertyKinds.get(typeName),
+                ...ELEMENT_ANCHOR_PROPERTY_TYPES
+            };
             for (const [key, raw] of Object.entries(node.dataset)) {
                 if (key === 'id') continue;
                 if (key.startsWith('anchor') && !hasElementAnchor(node)) {
                     continue;
                 }
-                let value: unknown = raw;
-                if (key === 'anchorTarget') {
-                    value = String(raw || '');
-                } else if (raw === 'true' || raw === 'false') {
-                    value = raw === 'true';
-                } else if (typeof raw === 'string' && utils.possibleNumeric(raw)) {
-                    value = utils.asNumeric(raw);
+                if (raw !== undefined) {
+                    const kind = kinds[key];
+                    obj[key] = kind === 'string' || kind === 'number' || kind === 'boolean'
+                        ? coerceDatasetValue(raw, kind, template[key]) : raw;
                 }
-                obj[key] = value as unknown;
             }
 
             if (String(typeName).toLowerCase() === 'label' && obj.valign === undefined) {
@@ -2020,6 +2026,7 @@ export const editor: Editor = {
             const loadedRuntimeProvider = String(props.runtimeProvider ?? 'R').trim() || 'R';
             dialog.properties = { ...props, language: loadedLanguage, runtimeProvider: loadedRuntimeProvider };
             // Load custom JS if present
+            dialog.syntax = { command: '', defaultElements: [], ...obj.syntax };
             dialog.customJS = String((obj as any).customJS || '');
             dialog.i18n = loadedI18n ? { ...loadedI18n, baseLocale: loadedLanguage } : undefined;
             const w = Number(props.width) || 640;
@@ -2189,7 +2196,13 @@ export const editor: Editor = {
                 // Set group id to saved id
                 groupEl.id = savedId;
                 dialog.elements[savedId] = groupEl;
-                delete dialog.elements[newId];
+                if (newId !== savedId) {
+                    delete dialog.elements[newId];
+                }
+                if (typeof g.nameid === 'string') {
+                    groupEl.dataset.nameid = g.nameid;
+                }
+                editor.addElementListeners(groupEl);
 
                 // Move group to saved position if provided
                 const gl = g.left; const gt = g.top;
@@ -2199,6 +2212,10 @@ export const editor: Editor = {
                     if (gt !== undefined) props.top = String(gt);
                     renderutils.updateElement(groupEl, props);
                 }
+            }
+
+            if (groups.length) {
+                restoreDialogStackingOrder(dialog.canvas, arr);
             }
 
             // Ensure all existing elements reflect the loaded font settings
