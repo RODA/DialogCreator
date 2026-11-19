@@ -48,3 +48,16 @@ jobs:
           node scripts/rendered-element-anchoring-contract.js
           node scripts/rendered-wrapped-label-anchors-contract.js
           node scripts/rendered-properties-scroll-contract.js
+
+  document-regressions:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.13.0
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: npm run test:documents
+      - run: npm run test:release-promotion

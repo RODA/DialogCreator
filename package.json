@@ -11,6 +11,7 @@
     "watch": "tsc -w",
     "lint": "eslint ./src",
     "check:host-boundaries": "node scripts/check-host-boundaries.js",
+    "test:documents": "npm run build && npm run build:web && node scripts/check-directory-members.js && node scripts/rendered-document-contract.js && node scripts/rendered-electron-document-contract.js",
     "test:release-promotion": "node scripts/check-release-promotion.js",
     "test:rendered": "node scripts/rendered-editor-contract.js",
     "test:anchoring": "node scripts/check-label-anchoring-contract.js && node scripts/check-label-anchor-document-rules.js && node scripts/check-element-anchor-schema-contract.js",
