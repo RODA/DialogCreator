@@ -40,6 +40,9 @@ jobs:
           fi
 
   linux-intel:
+    concurrency:
+      group: publish-linux-${{ inputs.release_tag || github.run_id }}
+      cancel-in-progress: false
     needs: prepare-release
     if: ${{ always() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped') }}
     runs-on: ubuntu-latest
@@ -75,40 +78,12 @@ jobs:
           TARGET_REPO: ${{ github.repository }}
           OVERWRITE_RELEASE_ASSETS: ${{ inputs.overwrite_release_assets }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          appimage=build/output/DialogCreator_intel.AppImage
-          metadata=build/output/latest-linux.yml
-          test -f "$appimage"
-          test -f "$metadata"
-          files=("$appimage" "$metadata")
-          if [ -f "$appimage.blockmap" ]; then
-            files+=("$appimage.blockmap")
-          fi
-
-          if [ "$OVERWRITE_RELEASE_ASSETS" = "true" ]; then
-            release_assets=()
-            while IFS= read -r asset; do
-              release_assets+=("$asset")
-            done < <(gh release view "$RELEASE_TAG" --repo "$TARGET_REPO" --json assets --jq '.assets[].name')
-            for asset in "${release_assets[@]}"; do
-              case "$asset" in
-                DialogCreator_intel.AppImage|DialogCreator_intel.AppImage.blockmap|\
-                DialogCreator_*_x86_64.AppImage|DialogCreator_*_x86_64.AppImage.blockmap|\
-                DialogCreator_*_x64.AppImage|DialogCreator_*_x64.AppImage.blockmap|latest-linux.yml)
-                  gh release delete-asset "$RELEASE_TAG" "$asset" --repo "$TARGET_REPO" --yes
-                  ;;
-              esac
-            done
-          fi
-          cmd=(gh release upload "$RELEASE_TAG" --repo "$TARGET_REPO")
-          if [ "$OVERWRITE_RELEASE_ASSETS" = "true" ]; then
-            cmd+=(--clobber)
-          fi
-          cmd+=("${files[@]}")
-          "${cmd[@]}"
+        run: node scripts/publish-platform-assets.js linux
 
   windows-intel:
+    concurrency:
+      group: publish-windows-${{ inputs.release_tag || github.run_id }}
+      cancel-in-progress: false
     needs: prepare-release
     if: ${{ always() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped') }}
     runs-on: windows-latest
@@ -170,29 +145,4 @@ jobs:
           TARGET_REPO: ${{ github.repository }}
           OVERWRITE_RELEASE_ASSETS: ${{ inputs.overwrite_release_assets }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if [ "$OVERWRITE_RELEASE_ASSETS" = "true" ]; then
-            release_assets=()
-            while IFS= read -r asset; do
-              release_assets+=("$asset")
-            done < <(gh release view "$RELEASE_TAG" --repo "$TARGET_REPO" --json assets --jq '.assets[].name')
-            for asset in "${release_assets[@]}"; do
-              case "$asset" in
-                *.exe|*.exe.blockmap|latest.yml)
-                  gh release delete-asset "$RELEASE_TAG" "$asset" --repo "$TARGET_REPO" --yes
-                  ;;
-              esac
-            done
-          fi
-          files=(
-            build/output/*.exe
-            build/output/*.exe.blockmap
-            build/output/latest.yml
-          )
-          cmd=(gh release upload "$RELEASE_TAG" --repo "$TARGET_REPO")
-          if [ "$OVERWRITE_RELEASE_ASSETS" = "true" ]; then
-            cmd+=(--clobber)
-          fi
-          cmd+=("${files[@]}")
-          "${cmd[@]}"
+        run: node scripts/publish-platform-assets.js windows
