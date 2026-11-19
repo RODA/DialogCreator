@@ -418,6 +418,9 @@ function openBrowserInfoWindow(page: BrowserInfoPage): void {
     close.addEventListener('click', removeBrowserInfoWindow);
     frame.addEventListener('load', () => {
         installInfoFrameEscape(frame);
+        if (document.activeElement === close) {
+            frame.focus();
+        }
     });
     titlebar.append(title, close);
     win.append(titlebar, frame);
@@ -434,7 +437,7 @@ function openBrowserInfoWindow(page: BrowserInfoPage): void {
     centerInDesktop(desktop, win);
     installWindowDrag(desktop, win, titlebar);
     installInfoWindowResize(desktop, win, config);
-    frame.focus();
+    close.focus({ preventScroll: true });
 }
 
 function installMainWindowDrag(): void {

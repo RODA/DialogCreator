@@ -78,11 +78,23 @@ const main = async function() {
         await page.locator("#dialogcreator-info-layer .web-info-window__close").click();
         await page.locator("#dialogcreator-info-layer").waitFor({ state: "detached" });
 
+        // Keep the API frame loading while its heading is already visible.
+        let releaseAsset;
+        const pendingAsset = new Promise(resolve => { releaseAsset = resolve; });
+        const assetPattern = "**/docs/images/recode_design.png";
+        await page.route(assetPattern, async route => {
+            await pendingAsset;
+            await route.continue().catch(() => {});
+        });
         await clickMenuItem(page, "Info", '[data-browser-info-command="api"]');
         const apiFrame = page.frameLocator("#dialogcreator-info-layer iframe");
         await apiFrame.locator("h1").filter({ hasText: "Dialog Creator" }).waitFor();
+        assert.notEqual(await apiFrame.locator("body").evaluate(() => document.readyState), "complete");
         await page.keyboard.press("Escape");
         await page.locator("#dialogcreator-info-layer").waitFor({ state: "detached" });
+
+        releaseAsset();
+        await page.unroute(assetPattern);
 
         await clickMenuItem(page, "Info", '[data-browser-info-command="about"]');
         const aboutFrame = page.frameLocator("#dialogcreator-info-layer iframe");
