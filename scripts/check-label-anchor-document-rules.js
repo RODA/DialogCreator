@@ -18,7 +18,7 @@ const compiled = buildSync({
         ].join("\n")
     },
     bundle: true,
-    platform: "node",
+    platform: "browser",
     format: "cjs",
     target: "es2022",
     write: false

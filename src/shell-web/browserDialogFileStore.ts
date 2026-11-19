@@ -1,3 +1,4 @@
+import { inflateSync } from 'fflate';
 import {
     createDialogPackage,
     isDialogPackageName,
@@ -29,7 +30,7 @@ export async function readBrowserDialogPackage(file: File): Promise<BrowserDialo
         return {
             ok: true,
             fileName: file.name,
-            json: readDialogPackage(bytes)
+            json: readDialogPackage(bytes, { inflateRaw: inflateSync })
         };
     } catch (error) {
         return {

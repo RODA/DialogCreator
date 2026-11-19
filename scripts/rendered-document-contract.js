@@ -3,7 +3,8 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { chromium } = require("playwright");
-const { createDialogPackage, readDialogPackage } = require("../dist/shell-electron/filesystem/electronDialogFileStore");
+const { zipSync, strToU8 } = require("fflate");
+const { readDialogPackage } = require("../dist/shell-electron/filesystem/electronDialogFileStore");
 const { startRenderedWebServer } = require("./rendered-web-server");
 
 async function main() {
@@ -23,7 +24,11 @@ async function main() {
             id: "imported", properties: { ...initial.properties, name: "Fixture", width: "510" },
             elements: []
         };
-        const archive = createDialogPackage(JSON.stringify(source));
+        const archive = Buffer.from(zipSync({
+            "dialog.json": strToU8(JSON.stringify(source)),
+            "actions.js": strToU8("")
+        }, { level: 6 }));
+        assert.equal(archive.readUInt16LE(8), 8, "Fixture uses DEFLATE");
         const upload = () => page.locator("#dialogcreator-browser-file-input").setInputFiles({
             name: "Fixture.dc.zip", mimeType: "application/zip", buffer: archive
         });
