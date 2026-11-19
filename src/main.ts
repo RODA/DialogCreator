@@ -12,7 +12,7 @@ const OS_Windows = process.platform == 'win32';
 const OS_Linux = process.platform == 'linux';
 const OS_Mac = process.platform == 'darwin';
 
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, protocol } from "electron";
 import { ElectronDialogDocumentSession } from "./shell-electron/document/electronDialogDocumentSession";
 import { installElectronIpcRouter } from "./shell-electron/ipc/electronIpcRouter";
 import {
@@ -43,6 +43,11 @@ let syntaxPanelHost: SyntaxPanelWindowHost;
 let documentSession: ElectronDialogDocumentSession;
 let updateService: ElectronUpdateService;
 let applicationMenuHost: ElectronApplicationMenuHost;
+protocol.registerSchemesAsPrivileged([{
+    scheme: 'dc-preview',
+    privileges: { standard: true, secure: true }
+}]);
+
 const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
     app.quit();

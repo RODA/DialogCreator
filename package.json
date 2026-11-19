@@ -4,7 +4,7 @@
   "description": "A dialog creating application",
   "main": "dist/main.js",
   "scripts": {
-    "build": "node scripts/sync-about-metadata.js && node scripts/sync-docs-fonts.js && node scripts/sync-codicons.js && tsc && npm run bundle:cm6",
+    "build": "node scripts/sync-about-metadata.js && node scripts/sync-docs-fonts.js && node scripts/sync-codicons.js && tsc && esbuild src/shell-electron/renderer/electronPreview.ts --bundle --platform=browser --outfile=dist/preview/electronPreview.bundle.js && npm run bundle:cm6",
     "build:web": "node scripts/build-web.js",
     "dev:web": "node scripts/serve-web.js --replace-port",
     "serve:web": "node scripts/serve-web.js --no-build --replace-port",

@@ -16,7 +16,7 @@ async function main() {
         const file = path.join(temporary, name + ".dc.zip");
         fs.writeFileSync(file, createDialogPackage(JSON.stringify({
             id: name, properties: { name, title: name, width: "510", height: "400", fontSize: "12" },
-            elements: [], customJS: ""
+            elements: [], customJS: "window.documentActionRan = true; updateSyntax('document_check()');"
         })));
         return file;
     });
@@ -102,6 +102,33 @@ async function main() {
         await nameIs("First");
         assert.equal(await count(), 1);
 
+        const previewOpening = app.waitForEvent("window");
+        await menu("Preview");
+        const preview = await previewOpening;
+        const previewWindow = await app.browserWindow(preview);
+        await preview.locator(".preview-canvas").waitFor();
+        const prefs = await previewWindow.evaluate(win => {
+            const prefs = win.webContents.getLastWebPreferences();
+            return { sandbox: prefs.sandbox, isolated: prefs.contextIsolation, node: prefs.nodeIntegration };
+        });
+        assert.deepEqual(prefs, { sandbox: true, isolated: true, node: false });
+        assert.equal(await app.evaluate(({ app }) => app.commandLine.hasSwitch("no-sandbox")), false);
+        assert.equal(new URL(preview.url()).protocol, "dc-preview:");
+        const capabilities = await preview.evaluate(() => ({
+            actionRanInPage: window.documentActionRan, require: typeof window.require, process: typeof window.process,
+            bridge: Object.keys(window.dialogCreatorPreview).sort()
+        }));
+        assert.deepEqual(capabilities, { actionRanInPage: true, require: "undefined", process: "undefined",
+            bridge: ["close", "log", "onReloadStyles", "onRender", "openSyntax", "showMessage"] });
+        const deadline = Date.now() + 6000;
+        while (!app.windows().some(win => win.url().endsWith("syntaxpanel.html")) && Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 30));
+        }
+        const syntax = app.windows().find(win => win.url().endsWith("syntaxpanel.html"));
+        assert.ok(syntax, "Ordinary package actions can open the native syntax panel");
+        await syntax.getByText("document_check()", { exact: true }).waitFor();
+        await previewWindow.evaluate(win => win.close());
+
         await menu("New");
         await nameIs("NewDialog");
         await label.click();
@@ -115,7 +142,7 @@ async function main() {
         await waitForDirtyTitle();
         assert.equal(await questions(), beforeClose + 1);
         assert.deepEqual(await app.evaluate(() => fixture.errors), []);
-        console.log("Native Load, Recent, Reload, New, canceled Save and Close passed.");
+        console.log("Native Load, Recent, Reload, New, canceled Save and Close, sandboxed Preview and syntax delivery passed.");
     } finally {
         if (app) {
             const child = app.process();

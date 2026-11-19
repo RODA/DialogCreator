@@ -118,14 +118,8 @@ const injectBrowserDefaultsScript = function() {
 
 const injectBrowserPreviewScript = function() {
     const previewPath = path.join(outDir, "pages", "preview.html");
-    let html = fs.readFileSync(previewPath, "utf8");
-
-    if (!html.includes("browserPreview.js")) {
-        html = html.replace(
-            "</body>",
-            "    <script src=\"./browserPreview.js\"></script>\n  </body>"
-        );
-    }
+    const html = fs.readFileSync(previewPath, "utf8")
+        .replace("./electronPreview.js", "./browserPreview.js");
 
     fs.writeFileSync(previewPath, html);
 };

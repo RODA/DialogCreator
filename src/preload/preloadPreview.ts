@@ -1,12 +1,31 @@
-/*
-    Copyright (c) 2025, Adrian Dusa
-    All rights reserved.
+import { contextBridge, ipcRenderer } from 'electron';
+import type { PreviewBridge } from '../shell-electron/renderer/previewBridge';
 
-    License: Academic Non-Commercial License (see LICENSE file for details).
-    SPDX-License-Identifier: LicenseRef-ANCL-AdrianDusa
-*/
-
-import { bootPreviewController } from "../preview/previewController";
-import { createElectronRendererTransport } from "../shell-electron/renderer/electronRendererTransport";
-
-bootPreviewController(createElectronRendererTransport());
+// Sandboxed preloads can require Electron only. Keep all rendering and actions in the page.
+if (process.isMainFrame) {
+    const bridge: PreviewBridge = {
+        onRender(listener) {
+            for (const channel of ['renderPreview', 'message-from-main-renderPreview']) {
+                ipcRenderer.on(channel, (_event, data) => listener(data));
+            }
+        },
+        onReloadStyles(listener) {
+            ipcRenderer.on('reload-css', () => listener());
+        },
+        log(message) {
+            ipcRenderer.send('send-to', 'editorWindow', 'consolog', String(message));
+        },
+        showMessage(type, title, detail) {
+            if (['info', 'error', 'question', 'warning'].includes(type)) {
+                ipcRenderer.send('send-to', 'main', 'showDialogMessage', type, String(title), String(detail));
+            }
+        },
+        openSyntax(command) {
+            ipcRenderer.send('send-to', 'main', 'openSyntaxPanel', String(command));
+        },
+        close() {
+            ipcRenderer.send('send-to', 'main', 'close-previewWindow');
+        }
+    };
+    contextBridge.exposeInMainWorld('dialogCreatorPreview', bridge);
+}

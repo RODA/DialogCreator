@@ -1,5 +1,6 @@
 import { BrowserWindow } from "electron";
 import * as path from "path";
+import { getPreviewSession, previewPage } from "./previewSession";
 
 import type { DialogChildWindowArgs } from "../../core/host/dialogChildWindow";
 
@@ -29,10 +30,11 @@ export function openDialogChildWindow(options: OpenDialogChildWindowOptions): Br
         parent: options.parent,
         title: args.title,
         webPreferences: {
-            nodeIntegration: true,
+            nodeIntegration: !isPreviewWindow,
             contextIsolation: true,
-            preload: path.join(options.compiledRootDir, 'preload', args.preload),
-            sandbox: false,
+            preload: path.join(options.compiledRootDir, 'preload', isPreviewWindow ? 'preloadPreview.js' : args.preload),
+            sandbox: isPreviewWindow,
+            session: isPreviewWindow ? getPreviewSession(options.compiledRootDir) : undefined,
             additionalArguments: [`--dc-window=${windowName}`],
         },
         autoHideMenuBar: typeof args.autoHideMenuBar === 'boolean'
@@ -47,7 +49,14 @@ export function openDialogChildWindow(options: OpenDialogChildWindowOptions): Br
         childWindow.webContents.setZoomFactor(1);
     } catch { /* no-op */ }
 
-    childWindow.loadFile(path.join(options.compiledRootDir, "../src/pages", args.html));
+    if (isPreviewWindow) {
+        childWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        childWindow.webContents.on('will-navigate', event => event.preventDefault());
+        childWindow.webContents.on('will-frame-navigate', event => event.preventDefault());
+        void childWindow.loadURL(previewPage);
+    } else {
+        void childWindow.loadFile(path.join(options.compiledRootDir, "../src/pages", args.html));
+    }
 
     if (isCodeWindow) {
         childWindow.webContents.on('before-input-event', (event: any, input: any) => {
