@@ -30,7 +30,7 @@ jobs:
       - name: Install dependencies and browser
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium firefox webkit
 
       - name: Check label contract and host boundaries
         run: |
@@ -44,6 +44,9 @@ jobs:
         run: |
           node scripts/rendered-editor-contract.js
           node scripts/rendered-preview-contract.js
+          for browser in chromium firefox webkit; do
+            node scripts/rendered-preview-contract.js "$browser"
+          done
           node scripts/rendered-label-anchoring-contract.js
           node scripts/rendered-element-anchoring-contract.js
           node scripts/rendered-wrapped-label-anchors-contract.js

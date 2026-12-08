@@ -2,7 +2,9 @@
 
 const assert = require("assert");
 const path = require("path");
-const { chromium } = require("playwright");
+const { chromium, firefox, webkit } = require("playwright");
+const { PNG } = require(path.join(path.dirname(require.resolve("playwright-core")), "lib/utilsBundle.js"));
+const { startRenderedWebServer } = require("./rendered-web-server");
 
 const rootDir = path.resolve(__dirname, "..");
 
@@ -159,7 +161,85 @@ const checkLabelAlignment = async function(page) {
     }
 };
 
+const checkDisabledControls = async function(page) {
+    const elements = [
+        { id: "caption", nameid: "caption", type: "Label", left: 145, top: 65, value: "Caption" },
+        { id: "apply", nameid: "apply", type: "Button", left: 210, top: 105, width: 90, height: 22, label: "Apply" }
+    ];
+    const dialog = {
+        ...sampleDialog,
+        elements,
+        customJS: "disable(caption); disable(apply);"
+    };
+    await page.evaluate((dialog) => {
+        window.dialogCreatorPreviewTransport.emit("renderPreview", dialog);
+    }, dialog);
+
+    await page.locator(".element-wrapper.disabled-div[data-nameid='apply']").waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const image = PNG.sync.read(await page.locator(".preview-canvas").screenshot({ scale: "css" }));
+    for (const element of elements) {
+        const wrapper = page.locator(`.preview-canvas .element-wrapper.disabled-div[data-nameid="${element.nameid}"]`);
+        await wrapper.waitFor();
+        const state = await wrapper.evaluate((node) => {
+            const bounds = node.getBoundingClientRect();
+            const canvas = node.closest(".preview-canvas").getBoundingClientRect();
+            return {
+                x: Math.round(bounds.left - canvas.left),
+                y: Math.round(bounds.top - canvas.top),
+                width: Math.round(bounds.width),
+                height: Math.round(bounds.height),
+                filters: [node, ...node.querySelectorAll("*")].map(child => getComputedStyle(child).filter),
+                color: getComputedStyle(node).color
+            };
+        });
+        assert.deepStrictEqual([state.x, state.y], [element.left, element.top]);
+        assert.ok(state.filters.every(filter => filter === "none"), element.type + " must use plain disabled colors");
+        assert.strictEqual(state.color, "rgb(102, 102, 102)");
+
+        // Count dark text pixels inside the control, excluding its border.
+        let ink = 0;
+        for (let y = state.y + 3; y < state.y + state.height - 3; y++) {
+            for (let x = state.x + 3; x < state.x + state.width - 3; x++) {
+                const offset = 4 * (y * image.width + x);
+                if (image.data[offset] < 160 && image.data[offset + 3] === 255) {
+                    ink++;
+                }
+            }
+        }
+        assert.ok(ink > 8, element.type + " text must be painted at the authored position");
+    }
+};
+
+const checkFramedDisabledControls = async function(engine) {
+    const server = await startRenderedWebServer();
+    try {
+        const browser = await engine.launch();
+        try {
+            const page = await browser.newPage({ viewport: { width: 1052, height: 720 }, deviceScaleFactor: 2 });
+            await page.route(server.url + "/fixture", route => route.fulfill({
+                contentType: "text/html",
+                body: '<iframe src="/pages/preview.html" style="position:absolute;left:225px;top:175px;width:600px;height:330px;border:0"></iframe>'
+            }));
+            await page.goto(server.url + "/fixture");
+            const preview = page.frame({ url: /preview\.html$/ });
+            await preview.waitForSelector("#preview-root", { state: "attached" });
+            await checkDisabledControls(preview);
+        } finally {
+            await browser.close();
+        }
+    } finally {
+        await server.close();
+    }
+};
+
 const main = async function() {
+    if (process.argv[2]) {
+        const engine = { chromium, firefox, webkit }[process.argv[2]];
+        assert.ok(engine, "Expected chromium, firefox or webkit");
+        await checkFramedDisabledControls(engine);
+        return;
+    }
     const browser = await chromium.launch();
     const page = await browser.newPage({
         viewport: {
@@ -199,6 +279,7 @@ const main = async function() {
 
     try {
         await checkLabelAlignment(page);
+        await checkDisabledControls(page);
     } finally {
         await browser.close();
     }

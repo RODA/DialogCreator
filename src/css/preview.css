@@ -140,9 +140,10 @@ html, body {
     cursor: default !important;
 }
 
-/* Preview keeps disabled elements fully visible; grey them out without fading */
+/* Use explicit disabled colors. Nested filters can misplace controls in Safari. */
 .preview-canvas .element-wrapper.disabled-div,
 .preview-canvas .disabled-div {
+    filter: none;
     opacity: 1;
 }
 
