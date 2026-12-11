@@ -19,6 +19,7 @@ export interface DialogProperties {
     dependencies?: string;
     width: string;
     height: string;
+    resizable?: boolean | string | number;
     fontSize: string;
     background?: string;
 }

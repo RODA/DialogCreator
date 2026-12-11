@@ -880,7 +880,11 @@ export const editor: Editor = {
         properties.forEach((item) => {
             const key = item.getAttribute('name') as keyof DialogProperties;
             if (key) {
-                item.value = editorSettings.dialog[key] || '';
+                if (item instanceof HTMLInputElement && item.type === 'checkbox') {
+                    item.checked = utils.isTrue(editorSettings.dialog[key]);
+                } else {
+                    item.value = String(editorSettings.dialog[key] || '');
+                }
             }
         });
 
@@ -1775,6 +1779,12 @@ export const editor: Editor = {
 
         // update dialog properties
         for (const element of properties) {
+            if (element instanceof HTMLInputElement && element.id === 'dialogResizable') {
+                element.addEventListener('change', () => {
+                    dialog.properties.resizable = element.checked;
+                });
+                continue;
+            }
             if (element instanceof HTMLInputElement) {
                 element.addEventListener('keyup', (ev: KeyboardEvent) => {
                     if (ev.key == 'Enter') {
@@ -2039,6 +2049,12 @@ export const editor: Editor = {
 
             const dheight = document.getElementById('dialogHeight') as HTMLInputElement | null;
             if (dheight) dheight.value = String(props.height || '');
+
+            const dresizable = document.getElementById('dialogResizable') as HTMLInputElement | null;
+            if (dresizable) {
+                const value = String(props.resizable ?? '').trim().toLowerCase();
+                dresizable.checked = value === 'true' || value === '1';
+            }
 
             const dname = document.getElementById('dialogName') as HTMLInputElement | null;
             if (dname) dname.value = String(props.name || '');

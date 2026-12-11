@@ -20,8 +20,14 @@ async function main() {
         const snapshot = () => editor.locator("body").evaluate(() =>
             JSON.parse(window.dialogCreatorEditorActions.getDialogJson()));
         const initial = await snapshot();
+        const resizable = editor.getByRole("checkbox", { name: "Resizable" });
+        assert.equal(await resizable.isChecked(), false);
+        const actions = await editor.getByRole("button", { name: "Actions" }).boundingBox();
+        const resizableLabel = await editor.locator('label[for="dialogResizable"]').boundingBox();
+        assert.ok(actions && resizableLabel && resizableLabel.y >= actions.y + actions.height,
+            "The dialog-level Resizable setting appears below Actions");
         const source = {
-            id: "imported", properties: { ...initial.properties, name: "Fixture", width: "510" },
+            id: "imported", properties: { ...initial.properties, name: "Fixture", width: "510", resizable: "1" },
             syntax: { command: "example()", defaultElements: ["entry"] }, elements: [
                 { type: "Group", id: "group", nameid: "settingsGroup", left: 10, top: 10, elementIds: ["caption", "entry"] },
                 { type: "Label", id: "caption", nameid: "caption", left: 20, top: 20, value: "00123" },
@@ -63,7 +69,16 @@ async function main() {
         await downloadConfirmation.getByText("Continue", { exact: true }).click();
         await page.getByText("Loaded Fixture.dc.zip", { exact: true }).waitFor();
 
+        assert.equal(await resizable.isChecked(), true);
+        await resizable.uncheck();
         const saved = await download(() => menu("save"));
+        assert.equal(saved.properties.resizable, false);
+        await resizable.check();
+        await editor.locator("#dialogWidth").fill("520");
+        await editor.locator("#dialogWidth").press("Tab");
+        const resized = await download(() => menu("save"));
+        assert.equal(resized.properties.width, "520");
+        assert.equal(resized.properties.resizable, true);
         assert.deepEqual(saved.syntax, source.syntax);
         assert.equal(saved.customJS, "log(settingsGroup);");
         assert.deepEqual(saved.elements.map(el => el.id), ["group", "caption", "entry", "button"]);
@@ -92,6 +107,7 @@ async function main() {
         const fresh = await snapshot();
         assert.notEqual(fresh.id, source.id);
         assert.notEqual(fresh.id, initial.id);
+        assert.equal(await resizable.isChecked(), false);
         assert.deepEqual(fresh.properties, initial.properties);
         assert.deepEqual(fresh.syntax, initial.syntax);
         assert.equal(fresh.elements.length, 0);

@@ -15,7 +15,7 @@ async function main() {
     const files = ["First", "Second"].map(name => {
         const file = path.join(temporary, name + ".dc.zip");
         fs.writeFileSync(file, createDialogPackage(JSON.stringify({
-            id: name, properties: { name, title: name, width: "510", height: "400", fontSize: "12" },
+            id: name, properties: { name, title: name, width: "510", height: "400", fontSize: "12", resizable: true },
             elements: [], customJS: "window.documentActionRan = true; updateSyntax('document_check()');"
         })));
         return file;
@@ -56,6 +56,15 @@ async function main() {
         }, { label, recent });
         const choose = response => app.evaluate((_electron, response) => { fixture.response = response; }, response);
         const questions = () => app.evaluate(() => fixture.questions.length);
+        const waitForQuestions = async (expected, message) => {
+            const deadline = Date.now() + 5000;
+            let actual = await questions();
+            while (actual < expected && Date.now() < deadline) {
+                await new Promise(resolve => setTimeout(resolve, 25));
+                actual = await questions();
+            }
+            assert.equal(actual, expected, message);
+        };
         const nameIs = name => page.waitForFunction(name => document.querySelector("#dialogName").value === name, name);
         const count = () => page.locator("#dialog .element-wrapper").count();
         const nativeEditor = await app.browserWindow(page);
@@ -73,34 +82,40 @@ async function main() {
         await menu("Load");
         await nameIs("First");
         assert.equal(await questions(), 0, "Fresh document opens without a warning");
+        const resizable = page.getByRole("checkbox", { name: "Resizable" });
+        assert.equal(await resizable.isChecked(), true);
+        await resizable.uncheck();
         await label.click();
         await choose(1);
         await menu("Reload from disk");
-        assert.equal(await questions(), 1, "Even the first immediate edit requires a decision");
+        await waitForQuestions(1, "Even the first immediate edit requires a decision");
         assert.equal(await count(), 1);
         await waitForDirtyTitle();
         await choose(2);
         await app.evaluate((_electron, file) => { fixture.file = file; }, files[1]);
         await menu("Load");
+        await waitForQuestions(2);
         assert.equal(await count(), 1);
         await nameIs("First");
-        assert.equal(await questions(), 2);
         await choose(0);
         await menu("Load");
         await nameIs("Second");
-        assert.equal(JSON.parse(readDialogPackage(fs.readFileSync(files[0]))).elements.length, 1,
-            "Save before Load writes to the current package");
+        const saved = JSON.parse(readDialogPackage(fs.readFileSync(files[0])));
+        assert.equal(saved.elements.length, 1, "Save before Load writes to the current package");
+        assert.equal(saved.properties.resizable, false);
+        assert.equal(await resizable.isChecked(), true);
 
         await label.click();
         await choose(2);
         await menu("First.dc.zip", true);
+        await waitForQuestions(4);
         assert.equal(await count(), 1);
-        assert.equal(await questions(), 4);
         await nameIs("Second");
         await choose(1);
         await menu("First.dc.zip", true);
         await nameIs("First");
         assert.equal(await count(), 1);
+        assert.equal(await resizable.isChecked(), false);
 
         const previewOpening = app.waitForEvent("window");
         await menu("Preview");
@@ -133,14 +148,16 @@ async function main() {
         await nameIs("NewDialog");
         await label.click();
         await choose(0);
+        const beforeNew = await questions();
         await menu("New");
+        await waitForQuestions(beforeNew + 1);
         assert.equal(await count(), 1, "Canceling Save As keeps the edited document");
         await choose(2);
         const beforeClose = await questions();
         await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
             .find(win => win.webContents.getURL().endsWith("editor.html")).close());
+        await waitForQuestions(beforeClose + 1);
         await waitForDirtyTitle();
-        assert.equal(await questions(), beforeClose + 1);
         assert.deepEqual(await app.evaluate(() => fixture.errors), []);
         console.log("Native Load, Recent, Reload, New, canceled Save and Close, sandboxed Preview and syntax delivery passed.");
     } finally {

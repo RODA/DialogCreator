@@ -4025,10 +4025,12 @@ export const renderutils: RenderUtils = {
     },
 
     collectDialogProperties: function() {
-        const properties = document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('#dialog-properties [id^="dialog"]');
+        const properties = document.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
+            '#dialog-properties [id^="dialog"]:not([type="checkbox"])'
+        );
         const obj = {} as DialogProperties;
         properties.forEach((item) => {
-            const key = item.getAttribute('name') as keyof DialogProperties;
+            const key = item.getAttribute('name') as Exclude<keyof DialogProperties, 'resizable'>;
             if (key) {
                 obj[key] = item.value;
             }
