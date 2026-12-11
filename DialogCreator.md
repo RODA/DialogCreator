@@ -87,6 +87,8 @@ Some properties can be overwritten with custom JavaScript code in the Actions wi
 
 The whole dialog has properties of its own, for instance width and height to establish how large it should be, or a name (to be referred to from other dialogs) or a title (shown in the dialog's title bar).
 
+Select **Resizable** below **Actions** to let users resize the dialog window in a host that supports it, such as DialogForge. **Width** and **Height** set the opening size. The checkbox is off by default. Changing it stores the setting as `properties.resizable` in `dialog.json`.
+
 It also has a global font size that affects all elements uniformly, all of which are saved with the dialog and reflected in the live Preview window.
 
 The dialog-level **Language** property sets the source locale of the dialog text (for example `en_US`, `ro_RO`, `de_DE`). This locale is exported with the dialog JSON and used as the base locale for translations in target applications.
@@ -114,7 +116,7 @@ missing package when a user first runs the command.
 
 There is also an Actions button to open the code window for adding custom JavaScript logic for dialog behavior. It can be used to define how the elements interact with each other based on user input: showing/hiding/enabling controls, and updating values programmatically.
 
-<img src="docs/images/dialog_actions.png" alt="The dialog properties and actions" style="width: 793px;">
+<img src="docs/images/dialog_actions.png" alt="Dialog properties with the Resizable checkbox below Actions" style="width: 628px; max-width: 100%;">
 
 ### Localization in exported JSON
 
@@ -218,17 +220,16 @@ The items in a Container can be selected and deselected by clicking, and multi-s
 
 Its properties panel exposes an **Item type** dropdown alongside the selection mode. It defaults to **Any**, which allows all items to remain interactive. Choose a specific type (Numeric, Factor, Calibrated, Binary, Character, Categorical, or Date) to enforce that only items whose metadata matches the selected type stay selectable. Items with a different type are visually muted, ignore clicks, and are removed from the active selection.
 
-Containers can be populated by code, using `setValue(container, array)`. The array can be either:
-- an array of labels, such as: `setValue(container, ["age", "gender"])` to add two plain items, or
-- a metadata object containing the item name, type flags, and whether it should be displayed as selected, e.g.:
+Use `setValue(container, array)` to populate a Container. A string supplies both the row name and its visible text. An object can supply a separate display `label`, type flags, and the initial selection state.
 
 ```javascript
 setValue(container, [
-  { name: "age", numeric: true, active: true },
-  { name: "gender", factor: true, categorical: true }
+  { name: "age", label: "Age in years", numeric: true, active: true },
+  "gender"
 ]);
 ```
-Helpers such as `listColumns()` return precisely such metadata objects; when that output is paired with a Container whose Item type is set, mismatching items will automatically render as disabled.
+
+The first row displays **Age in years**. `getSelected(container)` returns `["age"]`, so scripts can use the variable name directly. Use the row name when selecting, renaming, or removing rows in code. Helpers such as `listColumns()` provide type metadata that Containers can use to disable rows that do not match **Item type**.
 
 This element has another useful property called **Item Order**. When activated, the order in which the items are clicked is duly remembered, and `getSelected()` returns selections in that order. For instance in statistics, when creating a cross-tabulation from two categorical variables, it does matter which variable is selected first (on the rows) and which second (on the columns).
 
@@ -389,7 +390,7 @@ In the Elements panel (left), click the element to be added. It will be inserted
 
 - Opens from the File menu (Preview) or using the keyboard shortcut (Cmd/Ctrl + P)
 - It renders the dialog with live interactions.
-- Disabled elements remain fully visible, only greyed out (no opacity fade). Native inputs/selects retain the exact same size when disabled.
+- Disabled elements stay visible and use the configured **Disabled color** where available. Inputs and selects keep their size when disabled.
 - Pressing ESC closes the Preview window.
 
 Item selections in Preview
@@ -488,7 +489,7 @@ This keeps the old idea available as a host-app extension without keeping it in 
 searchIn(i_search, c_variables);
 ```
 
-As the user types in the input, the container is filtered live by item name. The match is case-insensitive, partial matches are allowed, and the current search remains active even if the container is repopulated later with `setValue()`.
+As the user types, the Container filters its visible row text. The match is case-insensitive, partial matches are allowed, and the current search remains active if the Container is repopulated with `setValue()`.
 
 7. Enable transient `Cmd/Ctrl+F` search for specific containers
 
@@ -600,11 +601,12 @@ onClick(button1, () => {
 
 ## File menu actions
 
-- New: Optionally saves current work, then clears the canvas.
-- Load dialog: Load a `.dc.zip` package or an unzipped dialog directory into the editor.
-- Save dialog: Save the current dialog as a `.dc.zip` DialogCreator package. The package is a zip file containing `dialog.json` and `actions.js`; unzipping `xyz.dc.zip` produces an editable `xyz/` dialog directory.
-- Save as: Save as `.dc.zip`.
-- Preview: Open the live preview window.
+- **New** starts a blank dialog.
+- **Load** opens a `.dc.zip` package. The desktop app can also open an unzipped dialog directory containing `dialog.json` and `actions.js`.
+- **Save** updates the existing dialog on desktop. **Save As** saves it to a new location. In the browser, both commands download a `.dc.zip` package containing `dialog.json` and `actions.js`.
+- **Preview** opens the live preview.
+
+If you start a new dialog or open another one with unsaved edits, choose **Save**, **Don't Save**, or **Cancel**. In the browser, finish saving the downloaded package before choosing **Continue**. On desktop, **Reload from disk** asks for confirmation before discarding unsaved edits.
 
 ## Multi-selection and grouping
 
