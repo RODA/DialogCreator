@@ -64,7 +64,7 @@ function writeChecksums() {
   const builderArgs = [builderCli, '--publish', 'never'];
 
   if (isMac && shouldSign) {
-    builderArgs.push('-c.mac.forceCodeSigning=true');
+    builderArgs.push('-c.mac.forceCodeSigning=true', '-c.mac.sign=./scripts/sign-macos.js');
   }
 
   await run(process.execPath, builderArgs);
