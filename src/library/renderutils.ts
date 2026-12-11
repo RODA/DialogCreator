@@ -457,7 +457,7 @@ const applyContainerItemFilter = (host: HTMLElement | null) => {
     if (selectionChanged) {
         const activeItems = items
             .filter(node => node.classList.contains('active'))
-            .map(node => (node.querySelector('.container-text') as HTMLElement | null)?.textContent || '')
+            .map(node => node.dataset.value || '')
             .map(text => text.trim())
             .filter(Boolean);
         const joined = activeItems.join(',');
@@ -2538,8 +2538,8 @@ export const renderutils: RenderUtils = {
                     if (container) {
                         const enabled = utils.isTrue(value);
                         if (enabled) {
-                            const activeItems = Array.from(element.querySelectorAll('.container-item.active .container-text'))
-                                .map(node => (node as HTMLElement).textContent || '')
+                            const activeItems = Array.from(element.querySelectorAll<HTMLElement>('.container-item.active'))
+                                .map(node => node.dataset.value || '')
                                 .map(text => text.trim())
                                 .filter(Boolean);
                             const ordered = mergeSelectionOrder(element, activeItems);

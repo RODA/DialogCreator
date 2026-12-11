@@ -51,6 +51,38 @@ const sampleDialog = {
     customJS: "log('preview contract custom js');"
 };
 
+const checkContainerLabels = async function(page) {
+    const dialog = {
+        ...sampleDialog,
+        elements: [
+            { id: "condition-rows", type: "Container", nameid: "conditions", left: "218", top: "10",
+              width: "165", height: "110", selection: "multiple", itemOrder: true, itemType: "any",
+              isEnabled: true, isVisible: true },
+            sampleDialog.elements[1]
+        ],
+        customJS: [
+            'setValue(conditions, [{name: "DEV", label: "✓ included"}, "STB"]);',
+            'addValue(conditions, {name: "LIT", label: "✓ included"});',
+            'setSelected(conditions, ["DEV"]);',
+            'changeValue(conditions, "DEV", "DEVELOPMENT");',
+            'clearValue(conditions, "STB");',
+            'const report = () => setValue(answerInput, JSON.stringify(getSelected(conditions)));',
+            'onChange(conditions, report);',
+            'report();'
+        ].join("\n")
+    };
+    await page.evaluate(dialog => window.dialogCreatorPreviewTransport.emit("renderPreview", dialog), dialog);
+    const rows = page.locator('[data-nameid="conditions"] .container-item');
+    await rows.first().waitFor();
+    assert.deepEqual(await rows.locator(".container-text").allTextContents(), ["✓ included", "✓ included"]);
+    const output = page.locator('[data-nameid="answerInput"] textarea');
+    assert.equal(await output.inputValue(), '["DEVELOPMENT"]');
+    await rows.nth(1).click();
+    assert.equal(await output.inputValue(), '["DEVELOPMENT","LIT"]');
+    await rows.first().click();
+    assert.equal(await output.inputValue(), '["LIT"]');
+};
+
 const checkLabelAlignment = async function(page) {
     const alignments = ["top", "middle", "bottom"];
     const translations = {
@@ -278,6 +310,7 @@ const main = async function() {
     });
 
     try {
+        await checkContainerLabels(page);
         await checkLabelAlignment(page);
         await checkDisabledControls(page);
     } finally {

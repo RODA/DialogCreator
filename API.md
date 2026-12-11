@@ -78,6 +78,7 @@ DialogForge supports `valign: "optical-middle"` through the shared renderer pack
 
 - Get the element's value/text.
 - Input/Label/Select/Counter return their current value; Checkbox/Radio return their current boolean state.
+- Container returns the row names in their current order, or an empty string when there are no rows.
 - Choice returns an array of objects shaped like `{ text, state }`, in the current visible order. `state` is one of `off`, `asc`, or `desc`.
 - Returns `null` if the element doesn't exist.
 
@@ -85,7 +86,8 @@ DialogForge supports `valign: "optical-middle"` through the shared renderer pack
 
 - Set the value/text.
 - Input/Label: set string; Counter: set number within its min/max; Select: set selected option by value; Checkbox/Radio: set boolean state.
-- For Container, pass an array of strings or objects shaped like `{ name, numeric, active, enabled }`, where type flags are boolean fields. Set `enabled: false` to gray out an item and prevent selection.
+- For Container, pass an array of strings or objects shaped like `{ name, label, numeric, active, enabled }`, where type flags are boolean fields. Set `enabled: false` to gray out an item and prevent selection.
+- A Container row’s optional string `label` sets its visible text. It defaults to `name`. For example, `{ name: "DEV", label: "✓ DEV" }` displays **✓ DEV**. Use the original name with selection and item operations, even when two rows share a label.
 - For Container with **Pin on top** enabled, selected rows are re-rendered above unselected rows in Preview after the value update. If **Item Order** is also enabled, pinned rows follow the stored selection order.
 - For Choice, pass either an array of strings like `['var1:asc', 'var2:desc']`, plain strings like `['var1', 'var2']`, or objects shaped like `{ text, state }`.
 - For Choice with Ordering set to `no`, any active state is normalized to a simple selected state. For Ordering set to `increasing` or `decreasing`, both `asc` and `desc` are preserved.
@@ -106,7 +108,7 @@ DialogForge supports `valign: "optical-middle"` through the shared renderer pack
 
 - Read the current selection(s) as an array of values.
 - For Select, returns a single-item array (or empty array if nothing selected).
-- For Container, returns labels of all selected rows. If Item Order is enabled, the array is returned in the click order.
+- For Container, returns the original names of all selected rows. If Item Order is enabled, the array is returned in the click order.
 - For Container with Pin on top enabled, this changes only the visible row order in Preview; the returned values still follow the selection-order rule above.
 - For Choice, returns the active items. With Ordering set to `increasing` or `decreasing`, each selected value includes the direction suffix, for example `['var1:asc', 'var2:desc']`. With Ordering set to `no`, it returns only the selected labels.
 
@@ -157,7 +159,7 @@ DialogForge supports `valign: "optical-middle"` through the shared renderer pack
 `searchIn(input, ...containers)`
 
   - Makes an Input behave like a live search box for one or more Container elements.
-  - Filtering is case-insensitive and matches item names by partial text.
+  - Filtering matches the visible row text and accepts case-insensitive partial matches.
   - Matching rows stay visible; non-matching rows are hidden.
   - Search filtering does not clear the current selection automatically.
   - The current search remains active if the target container is later repopulated with `setValue()`.
@@ -176,7 +178,7 @@ DialogForge supports `valign: "optical-middle"` through the shared renderer pack
 
   - Programmatically set selection.
   - For Select elements: sets the selected option by value (single-choice).
-  - For Container elements: accepts a string or array of strings and replaces the current selection with exactly those labels.
+  - For Container elements: accepts a string or array of strings and replaces the current selection with exactly those names.
   - For Container with Pin on top enabled, the new selection is immediately moved to the top of the visible list in Preview. If Item Order is enabled, the pinned rows follow that stored selection order.
   - For Choice elements: accepts a string or array of strings. Values may include a direction suffix such as `income:desc`. For Ordering set to `increasing` or `decreasing`, the first click direction follows the configured mode, but both directions remain available when selected programmatically or by subsequent user clicks.
   - Does not dispatch a `change` event automatically. For the handlers to run, call `triggerChange(element)` after changing selection.
@@ -195,7 +197,7 @@ DialogForge supports `valign: "optical-middle"` through the shared renderer pack
 
 `changeValue(element, oldValue, newValue)`
 
-  - Rename a specific item within a Container from `oldValue` to `newValue`.
+  - Rename a specific item within a Container from `oldValue` to `newValue`. An explicit display label is preserved.
   - If the item is currently selected, the container's selection mirror is updated accordingly.
   - No event is dispatched automatically; call `triggerChange(element)` for the change handlers to run.
   - Throws a SyntaxError if the element doesn't exist or isn't a Container.

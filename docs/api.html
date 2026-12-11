@@ -103,6 +103,7 @@
 <ul>
 <li>Get the element's value/text.</li>
 <li>Input/Label/Select/Counter return their current value; Checkbox/Radio return their current boolean state.</li>
+<li>Container returns the row names in their current order, or an empty string when there are no rows.</li>
 <li>Choice returns an array of objects shaped like <code class="hljs">{ text, state }</code>, in the current visible order. <code class="hljs"><span class="api-param">state</span></code> is one of <code class="hljs"><span class="api-param">off</span></code>, <code class="hljs"><span class="api-param">asc</span></code>, or <code class="hljs"><span class="api-param">desc</span></code>.</li>
 <li>Returns <code class="hljs"><span class="api-param">null</span></code> if the element doesn't exist.</li>
 </ul>
@@ -110,7 +111,8 @@
 <ul>
 <li>Set the value/text.</li>
 <li>Input/Label: set string; Counter: set number within its min/max; Select: set selected option by value; Checkbox/Radio: set boolean state.</li>
-<li>For Container, pass an array of strings or objects shaped like <code class="hljs">{ name, numeric, active, enabled }</code>, where type flags are boolean fields. Set <code class="hljs">enabled: <span class="hljs-keyword">false</span></code> to gray out an item and prevent selection.</li>
+<li>For Container, pass an array of strings or objects shaped like <code class="hljs">{ name, label, numeric, active, enabled }</code>, where type flags are boolean fields. Set <code class="hljs">enabled: <span class="hljs-keyword">false</span></code> to gray out an item and prevent selection.</li>
+<li>A Container row’s optional string <code class="hljs"><span class="api-param">label</span></code> sets its visible text. It defaults to <code class="hljs"><span class="api-param">name</span></code>. For example, <code class="hljs">{ name: "DEV", label: "✓ DEV" }</code> displays <strong>✓ DEV</strong>. Use the original name with selection and item operations, even when two rows share a label.</li>
 <li>For Container with <strong>Pin on top</strong> enabled, selected rows are re-rendered above unselected rows in Preview after the value update. If <strong>Item Order</strong> is also enabled, pinned rows follow the stored selection order.</li>
 <li>For Choice, pass either an array of strings like <code class="hljs">['var<span class="hljs-number">1</span>:asc', 'var<span class="hljs-number">2</span>:desc']</code>, plain strings like <code class="hljs">['var<span class="hljs-number">1</span>', 'var<span class="hljs-number">2</span>']</code>, or objects shaped like <code class="hljs">{ text, state }</code>.</li>
 <li>For Choice with Ordering set to <code class="hljs"><span class="api-param">no</span></code>, any active state is normalized to a simple selected state. For Ordering set to <code class="hljs"><span class="api-param">increasing</span></code> or <code class="hljs"><span class="api-param">decreasing</span></code>, both <code class="hljs"><span class="api-param">asc</span></code> and <code class="hljs"><span class="api-param">desc</span></code> are preserved.</li>
@@ -131,7 +133,7 @@
 <ul>
 <li>Read the current selection(s) as an array of values.</li>
 <li>For Select, returns a single-item array (or empty array if nothing selected).</li>
-<li>For Container, returns labels of all selected rows. If Item Order is enabled, the array is returned in the click order.</li>
+<li>For Container, returns the original names of all selected rows. If Item Order is enabled, the array is returned in the click order.</li>
 <li>For Container with Pin on top enabled, this changes only the visible row order in Preview; the returned values still follow the selection-order rule above.</li>
 <li>For Choice, returns the active items. With Ordering set to <code class="hljs"><span class="api-param">increasing</span></code> or <code class="hljs"><span class="api-param">decreasing</span></code>, each selected value includes the direction suffix, for example <code class="hljs">['var<span class="hljs-number">1</span>:asc', 'var<span class="hljs-number">2</span>:desc']</code>. With Ordering set to <code class="hljs"><span class="api-param">no</span></code>, it returns only the selected labels.</li>
 </ul>
@@ -182,7 +184,7 @@
 <h3 id="api-searchin"><code class="hljs"><span class="hljs-title function_">searchIn</span>(<span class="api-param">input</span>, <span class="api-param">...containers</span>)</code></h3>
 <ul>
 <li>Makes an Input behave like a live search box for one or more Container elements.</li>
-<li>Filtering is case-insensitive and matches item names by partial text.</li>
+<li>Filtering matches the visible row text and accepts case-insensitive partial matches.</li>
 <li>Matching rows stay visible; non-matching rows are hidden.</li>
 <li>Search filtering does not clear the current selection automatically.</li>
 <li>The current search remains active if the target container is later repopulated with <code class="hljs"><span class="hljs-title function_">setValue</span>()</code>.</li>
@@ -201,7 +203,7 @@
 <ul>
 <li>Programmatically set selection.</li>
 <li>For Select elements: sets the selected option by value (single-choice).</li>
-<li>For Container elements: accepts a string or array of strings and replaces the current selection with exactly those labels.</li>
+<li>For Container elements: accepts a string or array of strings and replaces the current selection with exactly those names.</li>
 <li>For Container with Pin on top enabled, the new selection is immediately moved to the top of the visible list in Preview. If Item Order is enabled, the pinned rows follow that stored selection order.</li>
 <li>For Choice elements: accepts a string or array of strings. Values may include a direction suffix such as <code class="hljs">income:desc</code>. For Ordering set to <code class="hljs"><span class="api-param">increasing</span></code> or <code class="hljs"><span class="api-param">decreasing</span></code>, the first click direction follows the configured mode, but both directions remain available when selected programmatically or by subsequent user clicks.</li>
 <li>Does not dispatch a <code class="hljs"><span class="api-param">change</span></code> event automatically. For the handlers to run, call <code class="hljs"><span class="hljs-title function_">triggerChange</span>(<span class="api-param">element</span>)</code> after changing selection.</li>
@@ -220,7 +222,7 @@
 </ul>
 <h3 id="api-changevalue"><code class="hljs"><span class="hljs-title function_">changeValue</span>(<span class="api-param">element</span>, <span class="api-param">oldValue</span>, <span class="api-param">newValue</span>)</code></h3>
 <ul>
-<li>Rename a specific item within a Container from <code class="hljs"><span class="api-param">oldValue</span></code> to <code class="hljs"><span class="api-param">newValue</span></code>.</li>
+<li>Rename a specific item within a Container from <code class="hljs"><span class="api-param">oldValue</span></code> to <code class="hljs"><span class="api-param">newValue</span></code>. An explicit display label is preserved.</li>
 <li>If the item is currently selected, the container's selection mirror is updated accordingly.</li>
 <li>No event is dispatched automatically; call <code class="hljs"><span class="hljs-title function_">triggerChange</span>(<span class="api-param">element</span>)</code> for the change handlers to run.</li>
 <li>Throws a SyntaxError if the element doesn't exist or isn't a Container.</li>

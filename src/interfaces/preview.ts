@@ -3,6 +3,8 @@ import { StringNumber } from './elements';
 
 export interface ContainerItemDescriptor {
     name: string;
+    /** Visible row text. Defaults to name; selection always uses name. */
+    label?: string;
     numeric?: boolean;
     factor?: boolean;
     calibrated?: boolean;
@@ -94,7 +96,7 @@ export interface PreviewUI {
     // - Checkbox: boolean (checked)
     // - Radio: boolean (selected)
     // - Counter: number
-    // - Container/Choice: array of item labels or '' when empty
+    // - Container: array of row names or '' when empty
     getValue(element: string): unknown;
 
     // Sets value or items depending on element type and value type.
@@ -103,10 +105,10 @@ export interface PreviewUI {
     setValue(element: string, value: unknown | string[] | ContainerItemDescriptor[]): void;
 
     // Selected values:
-    // - Container: array of selected row labels
+    // - Container: array of selected row names
     // - Choice: array of selected item labels with state suffixes
     // - Select: array with single selected value (or empty array when none)
-    // - Container/Choice: array of selected labels/items or '' when empty
+    // - Container/Choice: may return '' when empty
     getSelected(element: string): string[] | '';
 
     /** Checkbox/Radio convenience for checked/selected */

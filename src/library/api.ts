@@ -74,6 +74,7 @@ export const ELEMENT_FIRST_ARG_CALLS: ReadonlyArray<keyof PreviewUI> = Object.fr
 const DATASET_ITEM_FLAGS = ['numeric', 'factor', 'calibrated', 'binary', 'character', 'categorical', 'date'] as const;
 type DatasetItemFlag = typeof DATASET_ITEM_FLAGS[number];
 type ContainerItem = {
+    label?: string;
     enabled?: boolean;
     name: string;
     active?: boolean;
@@ -364,6 +365,7 @@ export function createPreviewUI(env: PreviewUIEnv): PreviewUI {
             });
             return {
                 name,
+                label: typeof source.label === 'string' ? source.label : undefined,
                 active: source.active === true,
                 enabled: source.enabled !== false,
                 flags
@@ -447,7 +449,10 @@ export function createPreviewUI(env: PreviewUIEnv): PreviewUI {
 
             const label = document.createElement('span');
             label.className = 'container-text';
-            label.textContent = value;
+            label.textContent = item.label ?? value;
+            if (item.label !== undefined) {
+                div.dataset.explicitLabel = 'true';
+            }
             div.appendChild(label);
 
             attachContainerItemHandler(host, target, div);
@@ -1183,8 +1188,8 @@ export function createPreviewUI(env: PreviewUIEnv): PreviewUI {
 
             if (eltype === 'Container') {
                 const host = el; // items are direct children of the container element
-                const items = Array.from(host.querySelectorAll('.container-item .container-text')) as HTMLElement[];
-                const values = items.map(r => r.textContent || '');
+                const items = Array.from(host.querySelectorAll('.container-item')) as HTMLElement[];
+                const values = items.map(r => r.dataset.value || '');
                 return values.length ? values : '';
             }
 
@@ -1360,9 +1365,9 @@ export function createPreviewUI(env: PreviewUIEnv): PreviewUI {
                     }
                 }
                 // Compute from DOM on the container element directly
-                const nodes = Array.from(el.querySelectorAll('.container-item.active .container-text')) as HTMLElement[];
+                const nodes = Array.from(el.querySelectorAll('.container-item.active')) as HTMLElement[];
 
-                const vals = nodes.map(n => n.textContent || '').map(s => s.trim()).filter(s => s.length > 0);
+                const vals = nodes.map(n => n.dataset.value || '').map(s => s.trim()).filter(s => s.length > 0);
                 if (vals.length > 0) {
                     return vals;
                 }
@@ -1838,13 +1843,13 @@ export function createPreviewUI(env: PreviewUIEnv): PreviewUI {
                 // Replace selection to exactly match selValues
                 const applied = new Set<string>();
                 items.forEach(item => {
-                    const label = (item.querySelector('.container-text') as HTMLElement | null)?.textContent || '';
+                    const name = item.dataset.value || '';
                     const disabled = item.dataset.disabled === 'true';
-                    const shouldSelect = !disabled && selValues.includes(label);
+                    const shouldSelect = !disabled && selValues.includes(name);
                     item.classList.toggle('active', shouldSelect);
                     applyItemStyle(host, item, shouldSelect);
                     if (shouldSelect) {
-                        applied.add(label);
+                        applied.add(name);
                     }
                 });
 
@@ -1903,9 +1908,9 @@ export function createPreviewUI(env: PreviewUIEnv): PreviewUI {
                 const host = el; // use the container element directly
                 const items = Array.from(host.querySelectorAll('.container-item')) as HTMLElement[];
                 const v = String(value);
-                const item = items.find(r => ((r.querySelector('.container-text') as HTMLElement | null)?.textContent || '') === v);
+                const item = items.find(r => r.dataset.value === v);
                 if (!item) {
-                    throw new SyntaxError(`Item with label "${v}" not found in Container ${name}`);
+                    throw new SyntaxError(`Item with name "${v}" not found in Container ${name}`);
                 }
                 const h = host as HTMLElement;
                 if (item.dataset.disabled === 'true') {
@@ -1950,8 +1955,8 @@ export function createPreviewUI(env: PreviewUIEnv): PreviewUI {
                 }
 
                 if (changed) {
-                    const active = Array.from(h.querySelectorAll('.container-item.active .container-text')) as HTMLElement[];
-                    const vals = active.map(n => String(n.textContent || '').trim()).filter(s => s.length > 0);
+                    const active = Array.from(h.querySelectorAll('.container-item.active')) as HTMLElement[];
+                    const vals = active.map(n => String(n.dataset.value || '').trim()).filter(s => s.length > 0);
                     const joined = vals.join(',');
                     el.dataset.selected = joined;
                     h.dataset.activeValues = joined;
@@ -2023,7 +2028,7 @@ export function createPreviewUI(env: PreviewUIEnv): PreviewUI {
 
             const items = Array.from(target.querySelectorAll('.container-item')) as HTMLElement[];
 
-            const exists = items.some(item => ((item.querySelector('.container-text') as HTMLElement | null)?.textContent || '') === textValue);
+            const exists = items.some(item => item.dataset.value === textValue);
             if (exists) {
                 return;
             }
@@ -2039,7 +2044,11 @@ export function createPreviewUI(env: PreviewUIEnv): PreviewUI {
             }
             const label = document.createElement('span');
             label.className = 'container-text';
-            label.textContent = textValue;
+            label.textContent = descriptor.label ?? textValue;
+            if (descriptor.label !== undefined) {
+                item.dataset.explicitLabel = 'true';
+            }
+            item.dataset.itemEnabled = String(descriptor.enabled !== false);
             // initialize label color to container fontColor
             label.style.color = String(host.dataset.fontColor || '#000000');
             item.appendChild(label);
@@ -2081,9 +2090,7 @@ export function createPreviewUI(env: PreviewUIEnv): PreviewUI {
             let removed = false;
 
             items.forEach(item => {
-                const textElement = item.querySelector('.container-text') as HTMLElement | null;
-                const text = String(textElement?.textContent || '').trim();
-                if (valuesSet.has(text)) {
+                if (valuesSet.has(item.dataset.value || '')) {
                     item.remove();
                     removed = true;
                 }
@@ -2094,8 +2101,8 @@ export function createPreviewUI(env: PreviewUIEnv): PreviewUI {
             }
 
             // Update dataset mirror after clearing
-            const active = Array.from(host.querySelectorAll('.container-item.active .container-text')) as HTMLElement[];
-            const vals = active.map(n => String(n.textContent || '').trim()).filter(s => s.length > 0);
+            const active = Array.from(host.querySelectorAll('.container-item.active')) as HTMLElement[];
+            const vals = active.map(n => String(n.dataset.value || '').trim()).filter(s => s.length > 0);
             const joined = vals.join(',');
             el.dataset.selected = joined;
             host.dataset.activeValues = joined;
@@ -2214,12 +2221,7 @@ export function createPreviewUI(env: PreviewUIEnv): PreviewUI {
             const from = String(oldValue ?? '');
             const to = String(newValue ?? '');
 
-            // Find first item whose text or dataset.value matches
-            const item = items.find(r => {
-                const text = (r.querySelector('.container-text') as HTMLElement | null)?.textContent || '';
-                const ds = r.dataset.value || '';
-                return text === from || ds === from;
-            });
+            const item = items.find(row => row.dataset.value === from);
 
             if (!item) {
                 return; // nothing to change
@@ -2228,16 +2230,18 @@ export function createPreviewUI(env: PreviewUIEnv): PreviewUI {
             // Update dataset mirror and visible text
             item.dataset.value = to;
             const label = item.querySelector('.container-text') as HTMLElement | null;
-            if (label) {
+            if (label && item.dataset.explicitLabel !== 'true') {
                 label.textContent = to;
             }
 
-            // If item is active, refresh container's dataset.selected mirror
-            try {
-                const active = Array.from(host.querySelectorAll('.container-item.active .container-text')) as HTMLElement[];
-                const vals = active.map(n => String(n.textContent || '').trim()).filter(s => s.length > 0);
-                el.dataset.selected = vals.join(',');
-            } catch {}
+            const selected = items.filter(row => row.classList.contains('active'))
+                .map(row => row.dataset.value || '');
+            host.dataset.selected = selected.join(',');
+            host.dataset.activeValues = host.dataset.selected;
+            if (utils.isTrue(host.dataset.itemOrder)) {
+                const order = splitList(host.dataset.selectedOrder).map(name => name === from ? to : name);
+                host.dataset.selectedOrder = normalizeOrderList(order).join(',');
+            }
         },
 
         // items() and values() removed in favor of getValue/setValue/getSelected
