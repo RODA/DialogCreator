@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { createHash } = require('crypto');
 const semver = require('semver');
 const {
     projectRoot,
@@ -49,19 +50,41 @@ function validateStapling(dmgPath, zipPath, appName) {
     }
 }
 
-function removePreviousMacAssets(version, uploadedAssetNames) {
-    const release = JSON.parse(run('gh', [
+function publishMacAssets(binaries, metadata, version, runCommand = run) {
+    const expected = [...binaries, metadata].map(file => {
+        const bytes = fs.readFileSync(file);
+        return {
+            name: path.basename(file),
+            size: bytes.length,
+            digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex')
+        };
+    });
+
+    console.log(`Uploading macOS artifacts to ${targetRepo} (${targetTag}).`);
+    const upload = ['release', 'upload', targetTag, '--repo', targetRepo, '--clobber'];
+    runCommand('gh', [...upload, ...binaries]);
+    runCommand('gh', [...upload, metadata]);
+
+    const { assets } = JSON.parse(runCommand('gh', [
         'release', 'view', targetTag, '--repo', targetRepo, '--json', 'assets'
     ], { captureOutput: true }));
+    const uploadedAssetNames = new Set();
+    for (const { name, size, digest } of expected) {
+        const asset = assets.find(item => item.name === name);
+        if (asset?.state !== 'uploaded' || asset.size !== size || asset.digest !== digest) {
+            throw new Error(`GitHub did not confirm the upload of ${name}. Older versioned macOS assets were kept.`);
+        }
+        uploadedAssetNames.add(name);
+    }
 
-    for (const { name } of release.assets) {
+    for (const { name } of assets) {
         const match = /^DialogCreator_(.+)_universal\.(?:zip|dmg)(?:\.blockmap)?$/.exec(name)
             || /^DialogCreator-(.+)-universal\.dmg(?:\.blockmap)?$/.exec(name);
         const assetVersion = match && semver.valid(match[1]);
 
         if (assetVersion && semver.lt(assetVersion, version) && !uploadedAssetNames.has(name)) {
             console.log(`Removing previous macOS release asset ${name}.`);
-            run('gh', ['release', 'delete-asset', targetTag, name, '--repo', targetRepo, '--yes']);
+            runCommand('gh', ['release', 'delete-asset', targetTag, name, '--repo', targetRepo, '--yes']);
         }
     }
 }
@@ -97,20 +120,16 @@ function publish() {
     }
 
     validateStapling(dmgPath, zipPath, path.basename(appPath));
-
-    console.log(`Uploading macOS artifacts to ${targetRepo} (${targetTag}).`);
-    const upload = ['release', 'upload', targetTag, '--repo', targetRepo, '--clobber'];
-    const binaries = [dmgPath, zipPath, blockMapPath];
-    run('gh', [...upload, ...binaries]);
-    run('gh', [...upload, latestMacPath]);
-
-    const uploadedAssetNames = new Set([...binaries, latestMacPath].map((file) => path.basename(file)));
-    removePreviousMacAssets(version, uploadedAssetNames);
+    publishMacAssets([dmgPath, zipPath, blockMapPath], latestMacPath, version);
 }
 
-try {
-    publish();
-} catch (error) {
-    console.error(`[publish-artifacts] ${error.message}`);
-    process.exitCode = 1;
+if (require.main === module) {
+    try {
+        publish();
+    } catch (error) {
+        console.error(`[publish-artifacts] ${error.message}`);
+        process.exitCode = 1;
+    }
 }
+
+module.exports = { publishMacAssets };
